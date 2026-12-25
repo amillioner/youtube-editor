@@ -127,35 +127,45 @@ def preview(plan: dict, body: dict) -> None:
     print("───────────────────────────────────────────────")
 
 
-def get_creds():
+def load_creds():
+    """The saved sign-in, refreshed if needed; None when a browser sign-in is required."""
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
-    from google_auth_oauthlib.flow import InstalledAppFlow
 
     creds = Credentials.from_authorized_user_file(str(TOKEN), SCOPES) if TOKEN.exists() else None
     if creds and creds.valid:
         return creds
     if creds and creds.expired and creds.refresh_token:
         creds.refresh(Request())
-    else:
+        TOKEN.write_text(creds.to_json())
+        return creds
+    return None
+
+
+def get_creds():
+    creds = load_creds()
+    if creds is None:
+        from google_auth_oauthlib.flow import InstalledAppFlow
+
         if not CLIENT_SECRET.exists():
             sys.exit(f"missing {CLIENT_SECRET} — see tools/yt_upload_SETUP.md (step 2)")
         creds = InstalledAppFlow.from_client_secrets_file(str(CLIENT_SECRET), SCOPES).run_local_server(port=0)
-    YT_DIR.mkdir(exist_ok=True)
-    TOKEN.write_text(creds.to_json())
+        YT_DIR.mkdir(exist_ok=True)
+        TOKEN.write_text(creds.to_json())
     return creds
 
 
-def service():
+def service(creds=None):
     from googleapiclient.discovery import build
-    return build("youtube", "v3", credentials=get_creds())
+    return build("youtube", "v3", credentials=creds or get_creds())
 
 
-def do_upload(plan: dict) -> None:
+def do_upload(plan: dict, *, creds=None, on_progress=None) -> str:
+    """Upload and return the video id. on_progress gets whole percents."""
     from googleapiclient.errors import HttpError
     from googleapiclient.http import MediaFileUpload
 
-    yt = service()
+    yt = service(creds)
     body = build_body(plan)
     media = MediaFileUpload(str(rp(plan["video"])), chunksize=8 * 1024 * 1024, resumable=True)
     req = yt.videos().insert(part="snippet,status", body=body, media_body=media)
@@ -167,7 +177,10 @@ def do_upload(plan: dict) -> None:
         try:
             status, resp = req.next_chunk()
             if status:
-                print(f"  {int(status.progress() * 100)}%")
+                pct = int(status.progress() * 100)
+                print(f"  {pct}%")
+                if on_progress:
+                    on_progress(pct)
         except HttpError as e:
             if e.resp.status in (500, 502, 503, 504) and retries < 5:
                 retries += 1
@@ -190,6 +203,7 @@ def do_upload(plan: dict) -> None:
         except HttpError as e:
             print(f"! thumbnail upload failed ({e.resp.status}) — set it in the YouTube mobile app.")
     print(f"\nNext: open Studio, review, then Publish or Schedule.\n  https://studio.youtube.com/video/{vid}/edit")
+    return vid
 
 
 def main() -> None:

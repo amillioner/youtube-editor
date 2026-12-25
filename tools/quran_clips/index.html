@@ -171,6 +171,26 @@
     border: 1px solid #3a4a40; font-size: 11px; cursor: pointer; white-space: nowrap;
   }
   .mini:hover { border-color: var(--accent); }
+  .folder { margin-top: 10px; font-size: 13px; }
+  .folder summary { cursor: pointer; color: var(--accent); }
+  .folder-bar, .url-bar { display: flex; gap: 6px; margin: 8px 0; }
+  .folder-bar input, .url-bar input { flex: 1; min-width: 0; }
+  #folder_list { max-height: 260px; overflow-y: auto; border: 1px solid #2a3830; border-radius: 6px; }
+  #folder_list button {
+    display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 7px 10px; text-align: left;
+    background: none; border: 0; border-bottom: 1px solid #2a3830; color: var(--text); font-size: 12px; cursor: pointer;
+  }
+  #folder_list button:hover, #folder_list button:focus-visible { background: #243029; }
+  #folder_list button span:last-child { color: var(--dim); white-space: nowrap; }
+  .opts { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-top: 14px; font-size: 13px; }
+  .opts label { display: flex; align-items: center; gap: 6px; margin: 0; font-weight: 400; }
+  .opts select { background: #243029; color: var(--text); border: 1px solid #3a4a40; border-radius: 6px; padding: 6px; }
+  .pack textarea { min-height: 150px; margin: 6px 0; }
+  .pack .count { font-size: 12px; color: var(--dim); }
+  .pack .count.warn { color: var(--accent2); }
+  .pack .count.over { color: var(--err); }
+  .chip { display: inline-block; font-size: 12px; color: var(--accent2); margin-bottom: 8px; }
+  .copy-btn.go { background: var(--accent); color: #fff; }
   .row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
   .check { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 10px 0 0; cursor: pointer; }
   #toasts {
@@ -209,6 +229,24 @@
         <div class="dz-file" id="dz_file" hidden></div>
         <input type="file" id="video" accept="video/*">
       </div>
+      <details class="folder" id="folder_box">
+        <summary>Pick from a folder (no upload, best for large files)</summary>
+        <div class="folder-bar">
+          <button type="button" class="mini" id="folder_up" title="Parent folder">↑ Up</button>
+          <input type="text" id="folder_path" aria-label="Folder path" spellcheck="false">
+          <button type="button" class="mini" id="folder_go">Open</button>
+        </div>
+        <input type="text" id="folder_filter" placeholder="Filter by name" aria-label="Filter videos by name" style="margin-bottom:8px">
+        <div id="folder_list"></div>
+      </details>
+      <details class="folder" id="yt_box">
+        <summary>Use a YouTube link</summary>
+        <div class="url-bar">
+          <input type="text" id="yt_url" placeholder="https://www.youtube.com/watch?v=…" aria-label="YouTube link" spellcheck="false">
+          <button type="button" class="mini" id="yt_get">Get video</button>
+        </div>
+        <p class="hint" id="yt_note">Fills in the title, and the summary when the description or chapters have times.</p>
+      </details>
 
       <label for="video_title" style="margin-top:16px">Video title</label>
       <p class="hint">Date, prayer, and place come from this — e.g. <strong>15th Feb 2025 Makkah Maghrib Sheikh Shamsaan</strong>. Fills from the file name; you can edit it.</p>
@@ -246,6 +284,24 @@
         </label>
       </div>
 
+      <div class="opts" id="opts">
+        <label><input type="checkbox" id="opt_edge" checked> Fade sound in and out (0.3s)</label>
+        <label>Between rak’ahs
+          <select id="opt_join">
+            <option value="fade">Short fade</option>
+            <option value="crossfade">Crossfade (picture too)</option>
+            <option value="cut">Hard cut</option>
+          </select></label>
+        <label>Shape
+          <select id="opt_aspect">
+            <option value="source">Same as video</option>
+            <option value="9:16">9:16 Shorts (crops the sides)</option>
+            <option value="16:9">16:9 (adds bars)</option>
+          </select></label>
+        <label><input type="checkbox" id="opt_mp3"> Also save MP3</label>
+      </div>
+      <p class="hint" id="shorts_note" hidden>YouTube only treats vertical videos of up to 3 minutes as Shorts.</p>
+
       <div style="margin-top:12px">
         <button type="button" class="ghost" id="btn_parse">Parse &amp; review</button>
       </div>
@@ -274,7 +330,7 @@
 
   <div id="screen_pack" class="screen">
     <div class="card">
-      <p class="hint">Copy titles/descriptions into YouTube Studio. Open the output folder for MP4s.</p>
+      <p class="hint" id="yt_account">Check each clip, then upload it as a private draft or copy the text into YouTube Studio.</p>
       <div id="pack_list"><p class="hint">Nothing open. Pick a finished job, or run a cut first.</p></div>
     </div>
   </div>
@@ -299,7 +355,8 @@ const endBuffer = document.getElementById('end_buffer');
 const endBufferInput = document.getElementById('end_buffer_s');
 const videoTitle = document.getElementById('video_title');
 const summaryEl = document.getElementById('summary');
-let selectedVideo = null;
+// { kind: 'file', file } | { kind: 'local', path } | { kind: 'youtube', id, url } | { kind: 'recut', jobId }
+let source = null;
 let parseToken = 0; // bumped whenever a preview response would be out of date
 
 const MODE_HINTS = {
@@ -311,7 +368,6 @@ const modeInputs = [...document.querySelectorAll('input[name=clip_mode]')];
 const modePill = document.getElementById('mode_pill');
 
 let editor = null;   // clips under review: { clips, meta, titles, dirty, rev }
-let recutJob = null; // job whose saved video is loaded instead of a file
 
 function modeChanged() {
   document.getElementById('mode_hint').textContent = MODE_HINTS[clipMode()];
@@ -362,7 +418,7 @@ function stemFromFilename(name) {
 }
 
 function videoTitleValue() {
-  return (videoTitle.value || '').trim() || (selectedVideo ? stemFromFilename(selectedVideo.name) : '');
+  return (videoTitle.value || '').trim() || (source ? source.title : '');
 }
 
 videoTitle.addEventListener('input', () => {
@@ -375,10 +431,10 @@ summaryEl.addEventListener('input', inputsChanged);
 
 function resetForm() {
   editor = null;
-  recutJob = null;
-  selectedVideo = null;
+  source = null;
   setPlayer('');
-  restoreEndBuffer();
+  restoreSettings();
+  ytNote.textContent = '';
   videoInput.value = '';
   dzFile.hidden = true;
   dzFile.textContent = '';
@@ -389,6 +445,21 @@ function resetForm() {
   modeChanged();
 }
 
+function fmtSize(bytes) {
+  return bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(2)} GB` : `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+}
+
+function setSource(next, playerSrc, label) {
+  // Title, times and settings of a re-cut belong to its own video.
+  if (source && source.kind === 'recut') resetForm();
+  source = next;
+  setPlayer(playerSrc);
+  dzFile.hidden = false;
+  dzFile.textContent = label;
+  if (videoTitle.dataset.user !== '1') videoTitle.value = next.title;
+  inputsChanged();
+}
+
 function setVideoFile(file) {
   if (!file) return;
   if (file.type && !file.type.startsWith('video/') && !/\.(mp4|mov|mkv|webm|m4v)$/i.test(file.name)) {
@@ -396,20 +467,13 @@ function setVideoFile(file) {
     statusEl.className = 'err';
     return;
   }
-  if (recutJob) resetForm(); // title, times and settings belong to the other video
-  selectedVideo = file;
-  setPlayer(URL.createObjectURL(file));
+  setSource({ kind: 'file', file, title: stemFromFilename(file.name) },
+    URL.createObjectURL(file), `${file.name} (${fmtSize(file.size)})`);
   try {
     const dt = new DataTransfer();
     dt.items.add(file);
     videoInput.files = dt.files;
-  } catch (_) { /* some browsers block DataTransfer assign — selectedVideo is enough */ }
-  dzFile.hidden = false;
-  dzFile.textContent = `${file.name} (${(file.size / (1024 * 1024)).toFixed(1)} MB)`;
-  if (videoTitle.dataset.user !== '1') {
-    videoTitle.value = stemFromFilename(file.name);
-  }
-  inputsChanged();
+  } catch (_) { /* some browsers block DataTransfer assign — source is enough */ }
   statusEl.textContent = 'Video ready.';
   statusEl.className = 'ok';
 }
@@ -447,6 +511,146 @@ dropzone.addEventListener('drop', (e) => {
     if (e.target === dropzone || dropzone.contains(e.target)) return;
     e.preventDefault();
   });
+});
+
+/* ---- Pick from a folder: the server reads the file in place ---- */
+const folderBox = document.getElementById('folder_box');
+const folderPath = document.getElementById('folder_path');
+const folderFilter = document.getElementById('folder_filter');
+const folderList = document.getElementById('folder_list');
+let folder = null;
+
+async function openFolder(path) {
+  folderList.textContent = 'Loading…';
+  try {
+    const res = await fetch(`/api/folder?path=${encodeURIComponent(path)}`);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    folder = data;
+    folderPath.value = data.path;
+    folderFilter.value = '';
+    localStorage.setItem('quranClipsFolder', data.path);
+    document.getElementById('folder_up').disabled = !data.parent;
+    renderFolder();
+  } catch (e) {
+    folderList.textContent = e.message;
+  }
+}
+
+function renderFolder() {
+  const want = folderFilter.value.trim().toLowerCase();
+  const row = (left, right, onClick) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    [left, right].forEach((t) => { const el = document.createElement('span'); el.textContent = t; b.appendChild(el); });
+    b.onclick = onClick;
+    return b;
+  };
+  const match = (x) => x.name.toLowerCase().includes(want);
+  folderList.replaceChildren(
+    ...folder.dirs.filter(match).map((d) => row(`📁 ${d.name}`, '', () => openFolder(d.path))),
+    ...folder.files.filter(match).map((f) => row(f.name, `${fmtSize(f.size)} · ${new Date(f.modified * 1000).toLocaleDateString()}`, () => {
+      setSource({ kind: 'local', path: f.path, title: stemFromFilename(f.name) },
+        `/api/local-media?path=${encodeURIComponent(f.path)}`, `${f.name} (${fmtSize(f.size)}, read in place)`);
+      folderBox.open = false;
+      statusEl.textContent = 'Video ready.';
+      statusEl.className = 'ok';
+    })),
+  );
+  if (!folderList.children.length) folderList.textContent = 'No videos here.';
+}
+
+folderBox.addEventListener('toggle', async () => {
+  if (!folderBox.open || folder) return;
+  await openFolder(localStorage.getItem('quranClipsFolder') || '');
+  if (!folder) openFolder(''); // the remembered folder is gone
+});
+folderFilter.addEventListener('input', () => { if (folder) renderFolder(); });
+document.getElementById('folder_up').onclick = () => { if (folder && folder.parent) openFolder(folder.parent); };
+document.getElementById('folder_go').onclick = () => openFolder(folderPath.value);
+const onEnter = (el, run) => el.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); run(); }
+});
+onEnter(folderPath, () => openFolder(folderPath.value));
+onEnter(folderFilter, () => {});
+
+/* ---- YouTube link ---- */
+const ytUrl = document.getElementById('yt_url');
+const ytGet = document.getElementById('yt_get');
+const ytNote = document.getElementById('yt_note');
+
+async function getYouTube() {
+  if (!ytUrl.value.trim() || ytGet.disabled) return;
+  ytGet.disabled = true;
+  ytNote.textContent = 'Reading the video’s details…';
+  try {
+    const res = await fetch('/api/youtube-info', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: ytUrl.value }),
+    });
+    const info = await res.json();
+    if (!res.ok) throw new Error(info.error);
+    setSource({ kind: 'youtube', id: info.id, url: info.url, title: info.title }, '', `YouTube: ${info.title}`);
+    let filled = '';
+    if (info.summary && !summaryEl.value.trim()) {
+      summaryEl.value = info.summary;
+      inputsChanged();
+      filled = ' Times were found and added to the summary.';
+    } else if (!info.summary) filled = ' No times were found, so paste a summary.';
+    watchDownload(source, filled);
+  } catch (e) {
+    ytNote.textContent = e.message;
+  } finally {
+    ytGet.disabled = false;
+  }
+}
+
+async function watchDownload(target, extra) {
+  while (source === target) {
+    try {
+      const st = await (await fetch(`/api/youtube-download?id=${target.id}`)).json();
+      if (source !== target) return;
+      if (st.status === 'done') {
+        ytNote.textContent = `Downloaded.${extra}`;
+        setPlayer(`/api/youtube-media?id=${target.id}`);
+        return;
+      }
+      if (st.status !== 'running') {
+        ytNote.textContent = st.error || 'The download stopped. Press Get video again.';
+        return;
+      }
+      ytNote.textContent = `Downloading… ${st.percent}%. You can carry on; the cut waits for it.${extra}`;
+    } catch (_) { /* server busy or restarting: try again */ }
+    await new Promise((done) => setTimeout(done, 1000));
+  }
+}
+
+ytGet.onclick = getYouTube;
+onEnter(ytUrl, getYouTube);
+
+/* ---- Export options, remembered between visits ---- */
+const optEdge = document.getElementById('opt_edge');
+const optJoin = document.getElementById('opt_join');
+const optAspect = document.getElementById('opt_aspect');
+const optMp3 = document.getElementById('opt_mp3');
+
+function exportOptions() {
+  return { edge_fade: optEdge.checked, join: optJoin.value, aspect: optAspect.value, mp3: optMp3.checked };
+}
+
+function setExportOptions(o) {
+  if ('edge_fade' in o) optEdge.checked = o.edge_fade;
+  if (o.join) optJoin.value = o.join;
+  if (o.aspect) optAspect.value = o.aspect;
+  if ('mp3' in o) optMp3.checked = o.mp3;
+  document.getElementById('shorts_note').hidden = optAspect.value !== '9:16';
+}
+
+document.getElementById('opts').addEventListener('change', () => {
+  setExportOptions(exportOptions());
+  // A re-cut's settings are its own; do not make them the default.
+  if (!savedSettings) localStorage.setItem('quranClipsOptions', JSON.stringify(exportOptions()));
 });
 
 document.getElementById('tab_cut').onclick = () => showTab('cut');
@@ -790,16 +994,21 @@ function showPreview(data) {
 }
 
 /* ---- Re-cut a saved job ---- */
-let savedEndBuffer = null; // the user's own setting, restored after a re-cut
+let savedSettings = null; // the user's own settings, restored after a re-cut
+
+function restoreSettings() {
+  if (!savedSettings) return;
+  restoreEndBuffer();
+  setExportOptions(savedSettings.options);
+  savedSettings = null;
+}
 
 function restoreEndBuffer() {
-  if (!savedEndBuffer) return;
-  [endBuffer.checked, endBufferInput.value] = savedEndBuffer;
-  savedEndBuffer = null;
+  if (savedSettings) [endBuffer.checked, endBufferInput.value] = savedSettings.endBuffer;
 }
 
 async function loadRecut(jobId) {
-  if ((selectedVideo || summaryEl.value.trim() || recutJob)
+  if ((source || summaryEl.value.trim())
       && !confirm('Replace what is in the form with this job?')) return;
   const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`);
   const data = await res.json();
@@ -811,14 +1020,15 @@ async function loadRecut(jobId) {
     return;
   }
   resetForm();
-  recutJob = jobId;
+  source = { kind: 'recut', jobId, title: edit.video_title };
   setPlayer(`/api/media/${encodeURIComponent(jobId)}/source`);
   dzFile.hidden = false;
   dzFile.textContent = `Using the saved video of “${jobId}”`;
   videoTitle.value = edit.video_title;
   videoTitle.dataset.user = '1';
   summaryEl.value = edit.summary || '';
-  savedEndBuffer = [endBuffer.checked, endBufferInput.value];
+  savedSettings = { endBuffer: [endBuffer.checked, endBufferInput.value], options: exportOptions() };
+  setExportOptions(edit.options || {});
   endBuffer.checked = edit.end_buffer_s > 0;
   if (edit.end_buffer_s > 0) endBufferInput.value = edit.end_buffer_s;
   document.getElementById('preview_meta').textContent = `Re-cutting “${jobId}”. The old clips are kept; this saves a new copy.`;
@@ -884,6 +1094,75 @@ async function copyText(button, text) {
   button._copyTimer = setTimeout(() => { button.textContent = label; }, 1500);
 }
 
+async function postJob(jobId, action, body) {
+  const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/${action}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed');
+}
+
+/* ---- YouTube drafts ---- */
+let account = { ready: false, message: '' };
+
+async function refreshAccount() {
+  try {
+    account = await (await fetch('/api/youtube-account')).json();
+  } catch (_) { return; }
+  document.getElementById('yt_account').textContent = account.ready
+    ? 'Check each clip, then upload it as a private draft. Nothing is public until you publish it in YouTube Studio.'
+    : `Copy the text into YouTube Studio. ${account.message}`;
+}
+
+function showPublish(div, upload) {
+  const box = div.querySelector('[data-publish]');
+  const id = div.clip.youtube_id;
+  const key = JSON.stringify([id, upload, account.ready]);
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  box.replaceChildren();
+  if (id) {
+    const a = document.createElement('a');
+    a.href = `https://studio.youtube.com/video/${encodeURIComponent(id)}/edit`;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.textContent = 'Open draft in YouTube Studio';
+    box.appendChild(a);
+    return;
+  }
+  const busy = upload && (upload.status === 'queued' || upload.status === 'uploading');
+  const b = smallButton(busy ? (upload.status === 'queued' ? 'Waiting to upload…' : `Uploading… ${upload.percent}%`) : 'Upload as private draft', () => div.publish());
+  b.disabled = busy || !account.ready;
+  b.title = account.ready ? '' : account.message;
+  box.appendChild(b);
+  if (upload && upload.status === 'error') {
+    const e = document.createElement('span');
+    e.className = 'err';
+    e.textContent = upload.error;
+    box.appendChild(e);
+  }
+}
+
+// Updates only the upload row, so half-typed title edits are left alone.
+async function refreshPublish(uploads) {
+  const cards = [...packList.querySelectorAll('.pack')];
+  const mine = uploads.filter((u) => u.job_id === shownPackId);
+  const landed = mine.filter((u) => u.status === 'done')
+    .map((u) => cards.find((c) => c.dataset.clip === u.clip_id)).filter((c) => c && !c.clip.youtube_id);
+  if (landed.length) {
+    const id = shownPackId;
+    const data = await (await fetch(`/api/jobs/${encodeURIComponent(id)}`)).json();
+    if (id !== shownPackId) return;
+    landed.forEach((c) => {
+      c.clip.youtube_id = data.result.packaging.find((p) => p.id === c.dataset.clip).youtube_id;
+      c.querySelector('[data-uploaded]').checked = true;
+    });
+  }
+  cards.forEach((c) => showPublish(c, mine.find((u) => u.clip_id === c.dataset.clip) || null));
+}
+
 function renderPack(result) {
   const packs = result.packaging || [];
   const jobId = result.job_id || '';
@@ -900,35 +1179,93 @@ function renderPack(result) {
     top.innerHTML = `<strong>${escapeHtml(jobId)}</strong><br>Output: <code style="color:var(--ok);word-break:break-all">${escapeHtml(outPath)}</code>`;
     packList.appendChild(top);
   }
+  if (account.ready && packs.filter((p) => !p.youtube_id && !p.uploaded).length > 1) {
+    const all = smallButton('Upload all as private drafts', async () => {
+      const todo = [...packList.querySelectorAll('.pack')].filter((c) => !c.clip.youtube_id && !c.querySelector('[data-uploaded]').checked);
+      if (!todo.length || !confirm(`Upload ${todo.length} clip(s) to YouTube as private drafts?`)) return;
+      all.disabled = true;
+      for (const card of todo) await card.publish();
+      all.disabled = false;
+    });
+    all.style.marginBottom = '12px';
+    packList.appendChild(all);
+  }
   packs.forEach((p) => {
     const div = document.createElement('div');
     div.className = 'pack';
     const descUrl = `/api/download/${encodeURIComponent(p.description_file)}${jobId ? `?job_id=${encodeURIComponent(jobId)}` : ''}`;
     const segs = p.segments && p.segments.length ? p.segments : [p];
     const range = segs.map((g) => `${fmtTime(g.start_s)}–${fmtTime(g.end_s)}`).join(' then ');
+    const snapped = segs.filter((g) => g.listed_end_s != null)
+      .map((g) => `Listed ${fmtTime(g.listed_end_s)} → kept to ${fmtTime(g.end_s)} (+${(g.end_s - g.listed_end_s).toFixed(1)}s)`);
+    const audioUrl = p.audio ? `/api/download/${encodeURIComponent(p.audio)}?job_id=${encodeURIComponent(jobId)}` : '';
+    div.dataset.clip = p.id;
     div.innerHTML = `
       <h3>${escapeHtml(p.id)} · ${escapeHtml(p.surah)}</h3>
-      <div class="meta">${escapeHtml(range)} · title ${p.title_len} chars</div>
+      <div class="meta">${escapeHtml(range)}</div>
+      ${snapped.length ? `<div class="chip">${escapeHtml(snapped.join(' · '))}</div>` : ''}
       <video controls preload="metadata" src="/api/media/${encodeURIComponent(jobId)}/clip/${encodeURIComponent(p.id)}"></video>
-      <div class="yt-title" style="margin-top:10px">${escapeHtml(p.youtube_title)}</div>
-      <pre>${escapeHtml(p.description)}</pre>
+      <label style="margin-top:10px">Title <span class="count" data-count="title"></span>
+        <input type="text" data-title value="${escapeHtml(p.youtube_title)}"></label>
+      <label>Description <span class="count" data-count="desc"></span>
+        <textarea data-desc>${escapeHtml(p.description)}</textarea></label>
       <div class="actions">
-        <button type="button" class="copy-btn" data-open-folder>Open output folder</button>
-        <a href="${descUrl}" download>Download description</a>
+        <button type="button" class="copy-btn go" data-save hidden>Save edits</button>
         <button type="button" class="copy-btn" data-copy="title">Copy title</button>
         <button type="button" class="copy-btn" data-copy="desc">Copy description</button>
+        <button type="button" class="copy-btn" data-open-folder>Open output folder</button>
+        <a href="${descUrl}" download>Download description</a>
+        ${audioUrl ? `<a href="${audioUrl}" download>Download MP3</a>` : ''}
       </div>
+      <div class="actions" style="margin-top:8px" data-publish></div>
       <label class="check"><input type="checkbox" data-uploaded ${p.uploaded ? 'checked' : ''}> Uploaded to YouTube</label>
     `;
+    const titleEl = div.querySelector('[data-title]');
+    const descEl = div.querySelector('[data-desc]');
+    const saveBtn = div.querySelector('[data-save]');
+    const refresh = () => {
+      [['title', titleEl, 100, 90], ['desc', descEl, 5000, 4800]].forEach(([k, el, max, warn]) => {
+        const c = div.querySelector(`[data-count=${k}]`);
+        c.textContent = `${el.value.length}/${max}`;
+        c.className = `count${el.value.length > max ? ' over' : el.value.length >= warn ? ' warn' : ''}`;
+      });
+      saveBtn.hidden = titleEl.value === p.youtube_title && descEl.value === p.description;
+    };
+    // Returns false (after saying why) when the edits could not be saved.
+    const save = async () => {
+      if (saveBtn.hidden) return true;
+      const title = titleEl.value;
+      const description = descEl.value;
+      try {
+        await postJob(jobId, 'text', { clip_id: p.id, title, description });
+        p.youtube_title = title;
+        p.description = description;
+        refresh();
+        return true;
+      } catch (err) {
+        alert(`Could not save: ${err.message}`);
+        return false;
+      }
+    };
+    titleEl.oninput = refresh;
+    descEl.oninput = refresh;
+    saveBtn.onclick = save;
+    refresh();
+    div.publish = async () => {
+      if (!(await save())) return;
+      try {
+        await postJob(jobId, 'upload', { clip_id: p.id });
+        pollJobs();
+      } catch (err) {
+        alert(err.message);
+      }
+    };
+    div.clip = p;
+    showPublish(div, null);
     div.querySelector('[data-uploaded]').onchange = async (e) => {
       const box = e.currentTarget;
       try {
-        const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/uploaded`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ clip_id: p.id, uploaded: box.checked }),
-        });
-        if (!res.ok) throw new Error((await res.json()).error);
+        await postJob(jobId, 'uploaded', { clip_id: p.id, uploaded: box.checked });
         pollJobs();
       } catch (err) {
         box.checked = !box.checked;
@@ -941,18 +1278,17 @@ function renderPack(result) {
       const data = await res.json();
       if (!res.ok) alert(data.error || 'Could not open folder');
     };
-    div.querySelector('[data-copy=title]').onclick = (e) => copyText(e.currentTarget, p.youtube_title);
-    div.querySelector('[data-copy=desc]').onclick = (e) => copyText(e.currentTarget, p.description);
+    div.querySelector('[data-copy=title]').onclick = (e) => copyText(e.currentTarget, titleEl.value);
+    div.querySelector('[data-copy=desc]').onclick = (e) => copyText(e.currentTarget, descEl.value);
     packList.appendChild(div);
   });
 }
 
 document.getElementById('form').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const file = selectedVideo || videoInput.files[0];
   const summary = summaryEl.value.trim();
-  if (!file && !recutJob) {
-    statusEl.textContent = 'Drop or select a video file.';
+  if (!source) {
+    statusEl.textContent = 'Choose a video first.';
     statusEl.className = 'err';
     return;
   }
@@ -971,24 +1307,27 @@ document.getElementById('form').addEventListener('submit', async (e) => {
   const title = videoTitle.value;
   const editorSent = editor;
   const revSent = editor && editor.rev;
-  const recutSent = recutJob;
+  const sent = source;
   const fields = {
     summary,
     clip_mode: clipMode(),
     video_title: videoTitleValue(),
     end_buffer_s: String(endBufferS()),
+    options: JSON.stringify(exportOptions()),
     ...(editor ? { ...editor.meta, clips: JSON.stringify(clipPayload()) } : {}),
   };
   let url = '/api/process';
   let request;
-  if (recutSent) {
-    url = `/api/jobs/${encodeURIComponent(recutSent)}/recut`;
-    request = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fields) };
-  } else {
+  if (sent.kind === 'file') {
     const fd = new FormData();
-    fd.append('video', file);
+    fd.append('video', sent.file);
     Object.entries(fields).forEach(([k, v]) => fd.append(k, v));
     request = { method: 'POST', body: fd };
+  } else {
+    if (sent.kind === 'recut') url = `/api/jobs/${encodeURIComponent(sent.jobId)}/recut`;
+    if (sent.kind === 'local') fields.local_path = sent.path;
+    if (sent.kind === 'youtube') fields.youtube_url = sent.url;
+    request = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fields) };
   }
 
   statusEl.textContent = 'Submitting…';
@@ -999,7 +1338,7 @@ document.getElementById('form').addEventListener('submit', async (e) => {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Failed to start');
     // Clear for the next video, unless the next one was already being entered during the upload.
-    if ((recutSent || selectedVideo === file) && recutJob === recutSent && editor === editorSent
+    if (source === sent && editor === editorSent
         && (!editor || editor.rev === revSent)
         && summaryEl.value.trim() === summary && videoTitle.value === title) {
       resetForm();
@@ -1025,11 +1364,13 @@ let shownLogId = null;
 let shownPackId = null;
 let pollTimer = null;
 let polling = false;
+let uploading = false;
 
 async function openPack(jobId) {
   shownPackId = jobId;
   packList.innerHTML = '<p class="hint">Loading…</p>';
   try {
+    await refreshAccount();
     const data = await (await fetch(`/api/jobs/${encodeURIComponent(jobId)}`)).json();
     if (shownPackId === jobId) renderPack(data.result || {});
   } catch (_) {
@@ -1102,6 +1443,7 @@ function progressView(job) {
     if (p.eta_s != null) bits.push(`~${fmtDuration(p.eta_s)} left`);
     bits.push(p.encoder === 'nvenc' ? 'NVENC GPU' : 'CPU');
   }
+  if (p.download != null) bits.push(`Downloading ${p.download}%`);
   bits.push(`${fmtDuration(job.elapsed_s || 0)} elapsed`);
   info.textContent = bits.join(' · ');
   box.append(steps, bar, info);
@@ -1176,7 +1518,10 @@ async function pollJobs() {
   polling = true;
   const expected = [...watched]; // not jobs submitted while this request is in flight
   try {
-    jobs = (await (await fetch('/api/jobs')).json()).jobs;
+    const state = await (await fetch('/api/jobs')).json();
+    jobs = state.jobs;
+    uploading = state.uploads.some((u) => u.status === 'queued' || u.status === 'uploading');
+    refreshPublish(state.uploads).catch(() => {});
     jobs.forEach((j) => {
       if (j.status === 'queued' || j.status === 'running') watched.add(j.job_id);
       else if (watched.delete(j.job_id)) toast(j.job_id, j);
@@ -1192,13 +1537,17 @@ async function pollJobs() {
   } finally {
     polling = false;
   }
-  if (watched.size) {
+  if (watched.size || uploading) {
     clearTimeout(pollTimer);
     pollTimer = setTimeout(pollJobs, 800);
   }
 }
 
+try {
+  setExportOptions(JSON.parse(localStorage.getItem('quranClipsOptions')) || {});
+} catch (_) { /* keep the defaults */ }
 modeChanged();
+refreshAccount();
 pollJobs(); // picks up jobs already on the server after a page refresh
 </script>
 </body>

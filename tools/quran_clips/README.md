@@ -5,7 +5,7 @@ Separate UI from Clip Factory. Cut Surah clips from a prayer video using a **pas
 ## Workflow
 
 1. Open **http://localhost:8767**
-2. **Drop or select** the prayer video (MP4)
+2. Choose the prayer video: **drop or select** a file, **pick from a folder** (read in place — no upload, best for large files; starts in your `Videos` folder and remembers the last one), or paste a **YouTube link** (fills in the title, and the summary when the description or chapters have times; downloads are kept in `work/clip-jobs/_youtube_cache/` for re-use)
 3. **Paste the video title** (or keep the file name) — date, prayer, and place come from this, not from a leftover example date
 4. **Paste** the segment summary (Adhan / First Rak'ah / Second Rak'ah / …)
 5. Optional: **Parse & review** — play the video next to the detected clips, then edit labels, times (type, nudge, or take the player’s position), reciter / prayer / place / date, and add, remove, merge or split parts. What you see is what gets cut
@@ -32,9 +32,24 @@ Each video is parsed as **every recited rak’ah** (2, 3 for Maghrib including a
 
 The paste does **not** need to say “First/Second Rak’ah” — ranges are inferred by order/time. Labels are always `Surah Al-Fatiha & …`.
 
+## Sound and shape
+
+- **Fade sound in and out** (on): 0.3s at the start and end of each clip
+- **Between rak’ahs**: short fade (default), crossfade (0.4s, picture too) or hard cut
+- **Shape**: same as the video, 9:16 (crops the sides) or 16:9 (adds bars)
+- **Also save MP3**: 320 kbps, next to the MP4
+
+The page remembers these. Tab 2 shows how far **Until next sound** moved each end.
+
+## Publishing
+
+On tab 2, edit the title and description (**Save edits** also updates the `.txt` files), then **Upload as private draft**. Nothing is public until you publish it in YouTube Studio, and a clip is never uploaded twice. It needs the one-time setup in `tools/yt_upload_SETUP.md`; until then the button is off and says why.
+
+The server only answers pages opened from this computer, because it can read local videos and upload to YouTube.
+
 ## Export quality
 
-Exports keep the **source resolution** (including 4K). Video is frame-accurately re-encoded at CRF 16; audio is copied when possible. Multi-rak’ah stitches encode **once** from the source — no 1920px downscale and no double encode.
+Exports keep the **source resolution** (including 4K). Video is frame-accurately re-encoded at CRF 16; audio is copied when there are no fades, else re-encoded as 320 kbps AAC. Multi-rak’ah stitches encode **once** from the source — no 1920px downscale and no double encode.
 
 ## Start
 

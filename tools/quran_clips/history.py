@@ -151,18 +151,44 @@ def editable(job_id: str) -> dict[str, Any] | None:
     return out
 
 
-def set_uploaded(job_id: str, clip_id: str, uploaded: bool) -> bool:
+def clip(job_id: str, clip_id: str) -> dict[str, Any] | None:
+    root = job_dir(job_id)
+    clips = _read_json(root / PACKAGING).get("clips") or [] if root else []
+    return next((c for c in clips if c.get("id") == clip_id), None)
+
+
+def update_clip(job_id: str, clip_id: str, **changes: Any) -> bool:
     root = job_dir(job_id)
     if root is None:
         return False
     with _write_lock:
         data = _read_json(root / PACKAGING)
-        for clip in data.get("clips") or []:
-            if clip.get("id") == clip_id:
-                clip["uploaded"] = uploaded
+        for item in data.get("clips") or []:
+            if item.get("id") == clip_id:
+                item.update(changes)
                 _write_json(root / PACKAGING, data)
                 return True
     return False
+
+
+def set_text(job_id: str, clip_id: str, title: str, description: str) -> bool:
+    """Save an edited title and description, in packaging.json and in the .txt files."""
+    title, description = " ".join(title.split()), description.strip()
+    if not title:
+        raise ValueError("The title is empty")
+    if len(title) > 100:
+        raise ValueError(f"The title is {len(title)} characters (YouTube allows 100)")
+    if len(description) > 5000:
+        raise ValueError(f"The description is {len(description)} characters (YouTube allows 5000)")
+    if any(c in title + description for c in "<>"):
+        raise ValueError("YouTube does not allow < or >")
+    item, root = clip(job_id, clip_id), job_dir(job_id)
+    if item is None or root is None:
+        return False
+    for key, text in (("title_file", title), ("description_file", description)):
+        if item.get(key):
+            (root / "output" / Path(item[key]).name).write_text(text, encoding="utf-8")
+    return update_clip(job_id, clip_id, youtube_title=title, title_len=len(title), description=description)
 
 
 def clean_clips(value: Any) -> list[dict[str, Any]]:

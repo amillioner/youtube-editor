@@ -214,6 +214,7 @@ def apply_next_sound_ends(
                     log(f"  snap failed at {listed:.1f}s ({e}); using listed end\n")
                 snapped = listed
             seg = dict(seg)
+            seg["listed_end_s"] = listed
             seg["end_s"] = round(snapped, 3)
             seg["end"] = format_clock(seg["end_s"])
             if log:
@@ -228,6 +229,7 @@ def apply_next_sound_ends(
             c2["end_s"] = new_items[-1]["end_s"]
             c2["end"] = new_items[-1]["end"]
         else:
+            c2["listed_end_s"] = new_items[0]["listed_end_s"]
             c2["end_s"] = new_items[0]["end_s"]
             c2["end"] = new_items[0]["end"]
         out.append(c2)
