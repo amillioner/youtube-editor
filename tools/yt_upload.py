@@ -75,8 +75,8 @@ def validate(plan: dict) -> list[str]:
         errs.append("plan.title is required")
     elif len(plan["title"]) > TITLE_MAX:
         errs.append(f"title is {len(plan['title'])} chars (max {TITLE_MAX})")
-    if "|" in plan.get("title", "") or "<" in plan.get("title", "") or ">" in plan.get("title", ""):
-        errs.append("title cannot contain < > | (YouTube rejects these)")
+    if any(c in plan.get("title", "") for c in "<>"):
+        errs.append("title cannot contain < > (YouTube rejects these)")
     if len(plan.get("description", "")) > DESC_MAX:
         errs.append(f"description is {len(plan['description'])} chars (max {DESC_MAX})")
     tags = plan.get("tags", [])

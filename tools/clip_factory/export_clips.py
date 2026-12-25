@@ -4,7 +4,9 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
+from typing import Callable
 
 from .common import JobConfig, JobPaths, slugify
 from .parse_transcript import lines_in_range, load_transcript
@@ -100,9 +102,32 @@ def _video_encode_args(config: JobConfig, *, use_nvenc: bool | None = None) -> l
     return ["-c:v", "libx264", "-crf", "20", "-preset", "medium", "-pix_fmt", "yuv420p"]
 
 
-def _run_ffmpeg(cmd: list[str], *, title: str, config: JobConfig) -> None:
+# Called with (seconds encoded so far, "nvenc" | "cpu")
+ProgressFn = Callable[[float, str], None]
+
+
+def _exec_ffmpeg(cmd: list[str], on_progress: ProgressFn | None) -> subprocess.CompletedProcess:
+    if on_progress is None:
+        return subprocess.run(cmd, capture_output=True, text=True)
+    encoder = "nvenc" if "h264_nvenc" in cmd else "cpu"
+    on_progress(0.0, encoder)
+    full = [cmd[0], "-progress", "pipe:1", "-nostats", *cmd[1:]]
+    # stderr goes to a file: an unread pipe could fill up and block ffmpeg.
+    with tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as err:
+        with subprocess.Popen(full, stdout=subprocess.PIPE, stderr=err, text=True) as p:
+            for line in p.stdout:
+                key, _, value = line.strip().partition("=")
+                if key == "out_time_us" and value.lstrip("-").isdigit():
+                    on_progress(max(0, int(value)) / 1e6, encoder)
+        err.seek(0)
+        return subprocess.CompletedProcess(full, p.returncode, "", err.read())
+
+
+def _run_ffmpeg(
+    cmd: list[str], *, title: str, config: JobConfig, on_progress: ProgressFn | None = None
+) -> None:
     """Run ffmpeg; on NVENC failure retry once with libx264."""
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    r = _exec_ffmpeg(cmd, on_progress)
     if r.returncode == 0:
         return
     if config.highest_quality() and _probe_nvenc() and "h264_nvenc" in " ".join(cmd):
@@ -120,7 +145,7 @@ def _run_ffmpeg(cmd: list[str], *, title: str, config: JobConfig) -> None:
                 continue
             fallback.append(cmd[i])
             i += 1
-        r2 = subprocess.run(fallback, capture_output=True, text=True)
+        r2 = _exec_ffmpeg(fallback, on_progress)
         if r2.returncode == 0:
             return
         sys.stderr.write(r.stdout + r.stderr + r2.stdout + r2.stderr)
@@ -195,6 +220,7 @@ def export_clip(
     transcript: dict | None,
     *,
     title: str = "clip",
+    on_progress: ProgressFn | None = None,
 ) -> None:
     dur = max(0.1, end_s - start_s)
     vw, vh = probe_video_size(video)
@@ -245,7 +271,7 @@ def export_clip(
         cmd.extend(["-an"])
     cmd.extend(["-movflags", "+faststart", str(out)])
 
-    _run_ffmpeg(cmd, title=title, config=config)
+    _run_ffmpeg(cmd, title=title, config=config, on_progress=on_progress)
 
 
 def export_all(job: JobPaths, config: JobConfig) -> list[Path]:
@@ -277,13 +303,14 @@ def export_stitched_segments(
     config: JobConfig,
     *,
     title: str = "clip",
+    on_progress: ProgressFn | None = None,
 ) -> None:
     """Cut multiple ranges from one source and encode once (frame-accurate, no double encode)."""
     if not segments:
         raise RuntimeError("No segments to export")
     if len(segments) == 1:
         start_s, end_s = segments[0]
-        export_clip(video, out, start_s, end_s, config, None, title=title)
+        export_clip(video, out, start_s, end_s, config, None, title=title, on_progress=on_progress)
         return
 
     cmd: list[str] = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
@@ -310,7 +337,7 @@ def export_stitched_segments(
         ]
     )
     try:
-        _run_ffmpeg(cmd, title=title, config=config)
+        _run_ffmpeg(cmd, title=title, config=config, on_progress=on_progress)
     except RuntimeError:
         fc_v = f"{''.join(f'[{i}:v]' for i in range(n))}concat=n={n}:v=1:a=0[v]"
         cmd_no_a = [
@@ -336,7 +363,7 @@ def export_stitched_segments(
                 str(out),
             ]
         )
-        _run_ffmpeg(cmd_no_a, title=title, config=config)
+        _run_ffmpeg(cmd_no_a, title=title, config=config, on_progress=on_progress)
     return None
 
 

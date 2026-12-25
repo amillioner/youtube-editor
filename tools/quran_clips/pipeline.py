@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Callable
@@ -13,10 +14,12 @@ from typing import Any, Callable
 from clip_factory.common import JOBS_DIR, JobConfig, JobPaths, slugify
 from clip_factory.export_clips import export_clip, export_stitched_segments, probe_duration
 
+from . import history
 from .audio_end import apply_next_sound_ends
 from .titles import DEFAULT_END_BUFFER_S, normalize_clip
 
 LogFn = Callable[[str], None]
+ProgressFn = Callable[[dict[str, Any]], None]
 
 
 class QuranJobError(Exception):
@@ -119,11 +122,17 @@ def run_quran_job(
     video_title: str = "",
     job_id: str | None = None,
     end_buffer_s: float = DEFAULT_END_BUFFER_S,
+    summary: str = "",
     log: LogFn | None = None,
+    progress: ProgressFn | None = None,
 ) -> dict[str, Any]:
     def _log(msg: str) -> None:
         if log:
             log(msg)
+
+    def _progress(**state: Any) -> None:
+        if progress:
+            progress(state)
 
     if not clips_raw:
         raise QuranJobError("Add at least one clip (Surah + start/end)")
@@ -148,6 +157,19 @@ def run_quran_job(
         encode_quality="highest",
     )
     job.save_config(config)
+    # Listed times, before the next-sound snap, so a re-cut does not extend the ends twice.
+    history.save_request(
+        job.root,
+        {
+            "clips": history.compact_clips(
+                [{**c, "notes": raw.get("notes")} for c, raw in zip(clips, clips_raw)]
+            ),
+            "meta": meta,
+            "end_buffer_s": end_buffer_s,
+            "summary": summary,
+            "video_title": (video_title or "").strip(),
+        },
+    )
 
     title_for_file = (video_title or "").strip()
     if not title_for_file and video_path:
@@ -187,6 +209,7 @@ def run_quran_job(
 
     pad = max(0.0, float(end_buffer_s or 0))
     if pad > 0:
+        _progress(stage="snap")
         clips = apply_next_sound_ends(
             clips,
             src_dest,
@@ -209,9 +232,43 @@ def run_quran_job(
         with log_lock:
             _log(msg)
 
+    # Clips with the same label get the same title; keep them from overwriting each other.
+    fnames: list[str] = []
+    for c in clips:
+        stem = _safe_filename(c["youtube_title"])
+        name, n = f"{stem}.mp4", 2
+        while name.lower() in {f.lower() for f in fnames}:
+            name, n = f"{stem} ({n}).mp4", n + 1
+        fnames.append(name)
+
+    lengths = [sum(float(s["end_s"]) - float(s["start_s"]) for s in _segments(c)) for c in clips]
+    encoded = [0.0] * len(clips)
+    finished: set[int] = set()
+    encode_started = time.monotonic()
+
+    def _encode_progress(i: int, seconds: float, encoder: str) -> None:
+        with log_lock:
+            encoded[i - 1] = min(seconds, lengths[i - 1])
+            frac = sum(encoded) / sum(lengths)
+            elapsed = time.monotonic() - encode_started
+            _progress(
+                stage="encode",
+                percent=round(frac * 100),
+                clips_done=len(finished),
+                clips_total=len(clips),
+                encoder=encoder,
+                eta_s=round(elapsed * (1 - frac) / frac) if frac > 0.02 else None,
+            )
+
     def _export_one(i: int, c: dict[str, Any]) -> tuple[int, dict[str, Any], str]:
         cid = f"{i:02d}"
-        fname = _safe_filename(c["youtube_title"]) + ".mp4"
+        fname = fnames[i - 1]
+        encoder_used = ["cpu"]
+
+        def on_progress(seconds: float, encoder: str) -> None:
+            encoder_used[0] = encoder
+            _encode_progress(i, seconds, encoder)
+
         out = job.output_dir / fname
         segs = _segments(c)
         if len(segs) == 1:
@@ -224,6 +281,7 @@ def run_quran_job(
                 config,
                 transcript=None,
                 title=c["surah"],
+                on_progress=on_progress,
             )
         else:
             seg_ranges = [(float(seg["start_s"]), float(seg["end_s"])) for seg in segs]
@@ -236,7 +294,10 @@ def run_quran_job(
                 seg_ranges,
                 config,
                 title=c["surah"],
+                on_progress=on_progress,
             )
+        finished.add(i)
+        _encode_progress(i, lengths[i - 1], encoder_used[0])
         desc_path = job.output_dir / f"{cid}-{slugify(c['surah'])}.description.txt"
         desc_path.write_text(c["description"], encoding="utf-8")
         title_path = job.output_dir / f"{cid}-{slugify(c['surah'])}.title.txt"

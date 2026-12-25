@@ -12,18 +12,21 @@ import json
 import mimetypes
 import os
 import re
+import shutil
 import sys
 import threading
+import time
 import traceback
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 UI_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "tools"))
 
+from quran_clips import history  # noqa: E402
 from quran_clips.parse_summary import parse_summary  # noqa: E402
 from quran_clips.pipeline import (  # noqa: E402
     QuranJobError,
@@ -72,6 +75,8 @@ class JobQueue:
                 "log": "",
                 "result": None,
                 "error": None,
+                "progress": None,
+                "updated": time.time(),
                 "fields": fields,
                 "files": files,
             }
@@ -93,6 +98,7 @@ class JobQueue:
                     self._current = job_id
                     job = self._jobs[job_id]
                     job["status"] = "running"
+                    job["started"] = time.time()
                     job["log"] = "Starting Quran Clips job…\n"
             if not job_id:
                 threading.Event().wait(0.25)
@@ -108,24 +114,39 @@ class JobQueue:
         with self._lock:
             job = self._jobs[job_id]
             fields = dict(job["fields"])
-            files = dict(job["files"])
+            # Take the upload out of the job so its bytes are not held in RAM for the server's lifetime.
+            files = job.pop("files")
+        upload_dir: Path | None = None
 
         def log(msg: str) -> None:
             with self._lock:
                 self._jobs[job_id]["log"] += msg
+
+        def progress(state: dict) -> None:
+            with self._lock:
+                self._jobs[job_id]["progress"] = state
 
         try:
             log(f"Job folder: work/clip-jobs/{job_id}\n")
             summary = (fields.get("summary") or "").strip()
             youtube_url = (fields.get("youtube_url") or "").strip()
             video_path = None
+            progress({"stage": "ingest"})
             if "video" in files and files["video"][1]:
-                work = ROOT / "work" / "clip-jobs" / "_quran_upload_tmp" / job_id
-                work.mkdir(parents=True, exist_ok=True)
-                vname, vbytes = files["video"]
-                video_path = work / (vname or "upload.mp4")
+                upload_dir = ROOT / "work" / "clip-jobs" / "_quran_upload_tmp" / job_id
+                upload_dir.mkdir(parents=True, exist_ok=True)
+                vname, vbytes = files.pop("video")
+                video_path = upload_dir / (vname or "upload.mp4")
                 video_path.write_bytes(vbytes)
                 log(f"Uploaded: {video_path.name} ({len(vbytes)} bytes)\n")
+                del vbytes
+            elif fields.get("source_job"):
+                # Re-cut: reuse the earlier job's source (the pipeline hardlinks it).
+                root = history.job_dir(fields["source_job"])
+                video_path = history.source_video(root) if root else None
+                if video_path is None:
+                    raise QuranJobError("The original video of this job is no longer on disk")
+                log(f"Re-cutting from: {fields['source_job']}\n")
             if not youtube_url and video_path is None:
                 raise QuranJobError("Select a video file (or provide a YouTube URL)")
 
@@ -144,7 +165,12 @@ class JobQueue:
                 else:
                     clip_mode = "auto"
             end_buffer_s = parse_end_buffer_s(fields.get("end_buffer_s"))
-            if summary:
+            if clips_field:
+                meta = clip_meta(fields)
+                clips = history.clean_clips(json.loads(clips_field))
+                log(f"Using {len(clips)} reviewed clip(s) from the editor\n")
+            elif summary:
+                progress({"stage": "parse"})
                 log("Parsing summary (DeepSeek if keyed, else heuristic)…\n")
                 parsed = parse_summary(
                     summary,
@@ -167,14 +193,6 @@ class JobQueue:
                         log(f"  · {c['surah']}  {parts} (stitched)\n")
                     else:
                         log(f"  · {c['surah']}  {c['start']}–{c['end']}\n")
-            elif clips_field:
-                meta = {
-                    "sheikh": (fields.get("sheikh") or "").strip(),
-                    "place": (fields.get("place") or "Makkah").strip(),
-                    "date": (fields.get("date") or "").strip(),
-                    "prayer": (fields.get("prayer") or "").strip(),
-                }
-                clips = json.loads(clips_field)
             else:
                 raise QuranJobError("Paste a prayer summary (or provide clips JSON)")
 
@@ -189,7 +207,9 @@ class JobQueue:
                 video_title=video_title,
                 job_id=job_id,
                 end_buffer_s=end_buffer_s,
+                summary=summary,
                 log=log,
+                progress=progress,
             )
             if parsed:
                 result["parse"] = {
@@ -215,6 +235,20 @@ class JobQueue:
                 self._jobs[job_id]["error"] = str(e)
                 self._jobs[job_id]["status"] = "error"
                 self._jobs[job_id]["log"] += traceback.format_exc()
+        finally:
+            # The pipeline keeps its own copy (hardlink) in the job's input/ folder.
+            if upload_dir is not None:
+                try:
+                    shutil.rmtree(upload_dir)
+                except OSError as e:
+                    log(f"Could not remove temp upload {upload_dir}: {e}\n")
+            with self._lock:
+                self._jobs[job_id]["updated"] = time.time()
+                text = self._jobs[job_id]["log"]
+            try:
+                history.save_log(job_id, text)
+            except OSError:
+                pass  # the log is still in memory
 
     def get_job(self, job_id: str | None) -> dict | None:
         with self._lock:
@@ -224,6 +258,42 @@ class JobQueue:
             if self._current:
                 return dict(self._jobs[self._current])
             return None
+
+    def list_jobs(self) -> list[dict]:
+        """Jobs in this session merged with the saved ones: waiting/running first, then newest."""
+        merged = {j["job_id"]: j for j in history.list_jobs()}
+        with self._lock:
+            queue = list(self._queue)
+            for jid, job in self._jobs.items():
+                if job["status"] == "done" and jid in merged:
+                    continue
+                base = merged.get(jid) or {"job_id": jid, "clip_count": 0, "uploaded_count": 0, "has_source": False}
+                merged[jid] = {
+                    **base,
+                    "status": job["status"],
+                    "error": job["error"],
+                    "progress": job["progress"],
+                    "updated": job["updated"],
+                    "elapsed_s": round(time.time() - job["started"]) if job["status"] == "running" else None,
+                    "position": queue.index(jid) + 1 if jid in queue else None,
+                }
+        rank = {"running": 0, "queued": 1}
+        return sorted(
+            merged.values(),
+            key=lambda j: (rank.get(j["status"], 2), j.get("position") or 0, -j["updated"]),
+        )
+
+    def detail(self, job_id: str) -> dict | None:
+        job = self.get_job(job_id)
+        saved = history.job_dir(job_id)
+        if not job and not saved:
+            return None
+        return {
+            "job_id": job_id,
+            "log": job["log"] if job else history.read_log(job_id),
+            "result": history.result(job_id),
+            "edit": history.editable(job_id),
+        }
 
     def snapshot(self, job_id: str | None = None) -> dict:
         with self._lock:
@@ -284,6 +354,15 @@ def parse_end_buffer_s(value: object, default: float = DEFAULT_END_BUFFER_S) -> 
     return max(0.0, min(pad, 180.0))
 
 
+def clip_meta(fields: dict) -> dict[str, str]:
+    return {
+        "sheikh": str(fields.get("sheikh") or "").strip(),
+        "place": str(fields.get("place") or "Makkah").strip(),
+        "date": str(fields.get("date") or "").strip(),
+        "prayer": str(fields.get("prayer") or "").strip(),
+    }
+
+
 def parse_multipart(body: bytes, content_type: str) -> tuple[dict[str, str], dict[str, tuple[str, bytes]]]:
     m = re.search(r"boundary=(.+)", content_type)
     if not m:
@@ -314,7 +393,7 @@ def parse_multipart(body: bytes, content_type: str) -> tuple[dict[str, str], dic
 def _job_result(job_id: str | None) -> dict:
     if job_id:
         job = job_queue.get_job(job_id)
-        return (job or {}).get("result") or {}
+        return (job or {}).get("result") or history.result(job_id) or {}
     snap = job_queue.snapshot()
     return snap.get("result") or {}
 
@@ -337,6 +416,44 @@ class Handler(BaseHTTPRequestHandler):
         vals = qs.get("job_id") or []
         return vals[0] if vals else None
 
+    def send_media(self, path: Path) -> None:
+        """Stream a video, honouring a single Range so the browser can seek."""
+        size = path.stat().st_size
+        start, end, code = 0, size - 1, 200
+        m = re.fullmatch(r"bytes=(\d*)-(\d*)", (self.headers.get("Range") or "").strip())
+        if m and (m.group(1) or m.group(2)):
+            if m.group(1):
+                start = int(m.group(1))
+                end = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
+            else:
+                start = max(0, size - int(m.group(2)))
+            if start >= size or start > end:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            code = 206
+        self.send_response(code)
+        self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "video/mp4")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        if code == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.end_headers()
+        left = end - start + 1
+        try:
+            with path.open("rb") as f:
+                f.seek(start)
+                while left > 0:
+                    chunk = f.read(min(left, 256 * 1024))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+        except ConnectionError:
+            pass  # the browser stops reading whenever the user seeks
+
     def do_GET(self):
         path = urlparse(self.path).path
         job_id = self._query_job_id()
@@ -351,6 +468,27 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/status":
             self.send_json(job_queue.snapshot(job_id))
+            return
+        if path == "/api/jobs":
+            self.send_json({"jobs": job_queue.list_jobs()})
+            return
+        parts = [unquote(p) for p in path.split("/")[2:]]
+        if len(parts) == 2 and parts[0] == "jobs":
+            detail = job_queue.detail(parts[1])
+            self.send_json(detail or {"error": "job not found"}, 200 if detail else 404)
+            return
+        # /api/media/<job>/source  or  /api/media/<job>/clip/<clip id>
+        if len(parts) in (3, 4) and parts[0] == "media":
+            root = history.job_dir(parts[1])
+            media = None
+            if root and parts[2:] == ["source"]:
+                media = history.source_video(root)
+            elif root and len(parts) == 4 and parts[2] == "clip":
+                media = history.clip_video(root, parts[3])
+            if media is None:
+                self.send_json({"error": "video not found"}, 404)
+            else:
+                self.send_media(media)
             return
         if path == "/api/open-output":
             result = _job_result(job_id)
@@ -416,12 +554,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/preview-titles":
             try:
                 payload = json.loads(body.decode("utf-8"))
-                meta = {
-                    "sheikh": (payload.get("sheikh") or "").strip(),
-                    "place": (payload.get("place") or "Makkah").strip(),
-                    "date": (payload.get("date") or "").strip(),
-                    "prayer": (payload.get("prayer") or "").strip(),
-                }
+                meta = clip_meta(payload)
                 clips = payload.get("clips") or []
                 if isinstance(clips, str):
                     clips = json.loads(clips)
@@ -446,7 +579,24 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"error": str(e)}, 400)
             return
 
-        if self.path != "/api/process":
+        parts = [unquote(p) for p in self.path.split("/")[2:]]
+        if len(parts) == 3 and parts[0] == "jobs" and parts[2] == "uploaded":
+            try:
+                payload = json.loads(body.decode("utf-8"))
+                ok = history.set_uploaded(parts[1], str(payload["clip_id"]), bool(payload["uploaded"]))
+            except (ValueError, KeyError, TypeError, OSError) as e:
+                self.send_json({"error": f"could not save: {e}"}, 400)
+                return
+            self.send_json({"ok": True} if ok else {"error": "clip not found"}, 200 if ok else 404)
+            return
+
+        source_job = parts[1] if len(parts) == 3 and parts[0] == "jobs" and parts[2] == "recut" else None
+        if source_job:
+            root = history.job_dir(source_job)
+            if not root or not history.source_video(root):
+                self.send_json({"error": "The original video of this job is no longer on disk"}, 404)
+                return
+        elif self.path != "/api/process":
             self.send_json({"error": "not found"}, 404)
             return
         try:
@@ -455,7 +605,7 @@ class Handler(BaseHTTPRequestHandler):
             elif "application/json" in ctype:
                 payload = json.loads(body.decode("utf-8"))
                 fields = {
-                    k: (json.dumps(v) if isinstance(v, (list, dict)) else str(v or ""))
+                    k: (json.dumps(v) if isinstance(v, (list, dict)) else "" if v is None else str(v))
                     for k, v in payload.items()
                 }
                 if "clips" in payload and not isinstance(payload["clips"], str):
@@ -469,6 +619,16 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             self.send_json({"error": str(e)}, 400)
             return
+
+        fields.pop("source_job", None)
+        if source_job:
+            fields["source_job"] = source_job
+        if fields.get("clips"):
+            try:
+                history.clean_clips(json.loads(fields["clips"]))
+            except ValueError as e:
+                self.send_json({"error": str(e)}, 400)
+                return
 
         video_title = (fields.get("video_title") or "").strip()
         video_filename = ""
