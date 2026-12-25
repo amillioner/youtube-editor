@@ -38,8 +38,6 @@ def _format_transcript_for_prompt(transcript: dict[str, Any]) -> str:
 
 
 def build_full_clip(transcript: dict[str, Any], video_duration_s: float) -> list[dict[str, Any]]:
-    total_ms = transcript.get("total_ms") or int(video_duration_s * 1000)
-    end_s = min(video_duration_s, total_ms / 1000 if total_ms else video_duration_s)
     title = "full-video"
     if transcript.get("lines"):
         title = (transcript["lines"][0]["text"][:60] or "full-video").strip()
@@ -48,7 +46,7 @@ def build_full_clip(transcript: dict[str, Any], video_duration_s: float) -> list
             "id": "01",
             "title": title,
             "start_s": 0.0,
-            "end_s": round(end_s, 3),
+            "end_s": round(video_duration_s, 3),
             "score": 100,
             "hook": title,
             "reason": "Full video mode — no AI clip selection",

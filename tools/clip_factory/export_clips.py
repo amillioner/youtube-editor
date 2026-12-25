@@ -4,7 +4,9 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
+from typing import Callable
 
 from .common import JobConfig, JobPaths, slugify
 from .parse_transcript import lines_in_range, load_transcript
@@ -50,6 +52,38 @@ def probe_video_size(path: Path) -> tuple[int, int]:
     data = json.loads(r.stdout)
     st = data["streams"][0]
     return int(st["width"]), int(st["height"])
+
+
+def probe_audio_and_rate(path: Path) -> tuple[bool, str]:
+    """(has an audio track, video frame rate as a fraction)."""
+    r = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,avg_frame_rate", "-of", "json", str(path)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    streams = json.loads(r.stdout)["streams"]
+    rate = next((s["avg_frame_rate"] for s in streams if s["codec_type"] == "video"), "")
+    return any(s["codec_type"] == "audio" for s in streams), rate if rate and not rate.startswith("0/") else "30"
+
+
+def _fades(dur: float, fade_s: float, *, fade_in: bool = True, fade_out: bool = True) -> list[str]:
+    f = min(fade_s, dur / 4)
+    if f <= 0:
+        return []
+    out = [f"afade=t=in:d={f:.3f}"] if fade_in else []
+    return out + ([f"afade=t=out:st={dur - f:.3f}:d={f:.3f}"] if fade_out else [])
+
+
+def export_mp3(video: Path, out: Path) -> None:
+    r = subprocess.run(
+        ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(video),
+         "-vn", "-c:a", "libmp3lame", "-b:a", "320k", str(out)],
+        capture_output=True,
+        text=True,
+    )
+    if r.returncode != 0:
+        raise RuntimeError(f"MP3 export failed: {r.stderr.strip()[-300:]}")
 
 
 def _ffmpeg_escape_sub_path(path: Path) -> str:
@@ -100,9 +134,32 @@ def _video_encode_args(config: JobConfig, *, use_nvenc: bool | None = None) -> l
     return ["-c:v", "libx264", "-crf", "20", "-preset", "medium", "-pix_fmt", "yuv420p"]
 
 
-def _run_ffmpeg(cmd: list[str], *, title: str, config: JobConfig) -> None:
+# Called with (seconds encoded so far, "nvenc" | "cpu")
+ProgressFn = Callable[[float, str], None]
+
+
+def _exec_ffmpeg(cmd: list[str], on_progress: ProgressFn | None) -> subprocess.CompletedProcess:
+    if on_progress is None:
+        return subprocess.run(cmd, capture_output=True, text=True)
+    encoder = "nvenc" if "h264_nvenc" in cmd else "cpu"
+    on_progress(0.0, encoder)
+    full = [cmd[0], "-progress", "pipe:1", "-nostats", *cmd[1:]]
+    # stderr goes to a file: an unread pipe could fill up and block ffmpeg.
+    with tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as err:
+        with subprocess.Popen(full, stdout=subprocess.PIPE, stderr=err, text=True) as p:
+            for line in p.stdout:
+                key, _, value = line.strip().partition("=")
+                if key == "out_time_us" and value.lstrip("-").isdigit():
+                    on_progress(max(0, int(value)) / 1e6, encoder)
+        err.seek(0)
+        return subprocess.CompletedProcess(full, p.returncode, "", err.read())
+
+
+def _run_ffmpeg(
+    cmd: list[str], *, title: str, config: JobConfig, on_progress: ProgressFn | None = None
+) -> None:
     """Run ffmpeg; on NVENC failure retry once with libx264."""
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    r = _exec_ffmpeg(cmd, on_progress)
     if r.returncode == 0:
         return
     if config.highest_quality() and _probe_nvenc() and "h264_nvenc" in " ".join(cmd):
@@ -120,7 +177,7 @@ def _run_ffmpeg(cmd: list[str], *, title: str, config: JobConfig) -> None:
                 continue
             fallback.append(cmd[i])
             i += 1
-        r2 = subprocess.run(fallback, capture_output=True, text=True)
+        r2 = _exec_ffmpeg(fallback, on_progress)
         if r2.returncode == 0:
             return
         sys.stderr.write(r.stdout + r.stderr + r2.stdout + r2.stderr)
@@ -195,6 +252,8 @@ def export_clip(
     transcript: dict | None,
     *,
     title: str = "clip",
+    fade_s: float = 0.0,
+    on_progress: ProgressFn | None = None,
 ) -> None:
     dur = max(0.1, end_s - start_s)
     vw, vh = probe_video_size(video)
@@ -240,19 +299,24 @@ def export_clip(
         cmd.extend(["-c:v", "copy"])
 
     if config.keep_original_audio and not config.add_voice:
-        cmd.extend(_audio_encode_args(config, after_filter=bool(filters)))
+        fades = _fades(dur, fade_s) if fade_s > 0 and probe_audio_and_rate(video)[0] else []
+        if fades:
+            cmd.extend(["-af", ",".join(fades)])
+        cmd.extend(_audio_encode_args(config, after_filter=bool(filters or fades)))
     elif not config.add_voice:
         cmd.extend(["-an"])
     cmd.extend(["-movflags", "+faststart", str(out)])
 
-    _run_ffmpeg(cmd, title=title, config=config)
+    _run_ffmpeg(cmd, title=title, config=config, on_progress=on_progress)
 
 
-def export_all(job: JobPaths, config: JobConfig) -> list[Path]:
+def export_all(
+    job: JobPaths, config: JobConfig, *, on_progress: Callable[[int, float], None] | None = None
+) -> list[Path]:
     clips = json.loads(job.clips_path.read_text(encoding="utf-8"))
     transcript = load_transcript(job.transcript_path) if job.transcript_path.exists() else None
     outputs: list[Path] = []
-    for clip in clips:
+    for i, clip in enumerate(clips):
         cid = clip.get("id", "01")
         title = clip.get("title", "clip")
         fname = f"{cid}-{slugify(title)}.mp4"
@@ -265,9 +329,13 @@ def export_all(job: JobPaths, config: JobConfig) -> list[Path]:
             config,
             transcript,
             title=title,
+            on_progress=(lambda s, _, i=i: on_progress(i, s)) if on_progress else None,
         )
         outputs.append(out)
     return outputs
+
+
+CROSSFADE_S = 0.4
 
 
 def export_stitched_segments(
@@ -277,67 +345,74 @@ def export_stitched_segments(
     config: JobConfig,
     *,
     title: str = "clip",
+    fade_s: float = 0.0,
+    join: str = "cut",
+    on_progress: ProgressFn | None = None,
 ) -> None:
-    """Cut multiple ranges from one source and encode once (frame-accurate, no double encode)."""
+    """Cut multiple ranges from one source and encode once (frame-accurate, no double encode).
+
+    fade_s: audio fade at the very start and end. join: cut | fade | crossfade between ranges.
+    """
     if not segments:
         raise RuntimeError("No segments to export")
     if len(segments) == 1:
         start_s, end_s = segments[0]
-        export_clip(video, out, start_s, end_s, config, None, title=title)
+        export_clip(video, out, start_s, end_s, config, None, title=title, fade_s=fade_s, on_progress=on_progress)
         return
 
+    has_audio, rate = probe_audio_and_rate(video)
+    has_audio = has_audio and config.keep_original_audio
+    durs = [max(0.1, end_s - start_s) for start_s, end_s in segments]
+    n = len(segments)
     cmd: list[str] = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
-    for start_s, end_s in segments:
-        dur = max(0.1, end_s - start_s)
+    for (start_s, _), dur in zip(segments, durs):
         cmd.extend(["-ss", f"{start_s:.3f}", "-t", f"{dur:.3f}", "-i", str(video)])
 
-    n = len(segments)
-    concat_in = "".join(f"[{i}:v][{i}:a]" for i in range(n))
-    fc = f"{concat_in}concat=n={n}:v=1:a=1[v][a]"
-    cmd.extend(
-        [
-            "-filter_complex",
-            fc,
-            "-map",
-            "[v]",
-            "-map",
-            "[a]",
-            *_video_encode_args(config),
-            *_audio_encode_args(config, after_filter=True),
-            "-movflags",
-            "+faststart",
-            str(out),
-        ]
-    )
-    try:
-        _run_ffmpeg(cmd, title=title, config=config)
-    except RuntimeError:
-        fc_v = f"{''.join(f'[{i}:v]' for i in range(n))}concat=n={n}:v=1:a=0[v]"
-        cmd_no_a = [
-            "ffmpeg",
-            "-y",
-            "-hide_banner",
-            "-loglevel",
-            "error",
-        ]
-        for start_s, end_s in segments:
-            dur = max(0.1, end_s - start_s)
-            cmd_no_a.extend(["-ss", f"{start_s:.3f}", "-t", f"{dur:.3f}", "-i", str(video)])
-        cmd_no_a.extend(
-            [
-                "-filter_complex",
-                fc_v,
-                "-map",
-                "[v]",
-                *_video_encode_args(config),
-                "-an",
-                "-movflags",
-                "+faststart",
-                str(out),
-            ]
-        )
-        _run_ffmpeg(cmd_no_a, title=title, config=config)
-    return None
+    graph: list[str] = []
+    total = sum(durs)
+    if join == "crossfade":
+        # Picture and sound overlap by the same amount, so they stay in sync.
+        d = min(CROSSFADE_S, min(durs) / 3)
+        total -= d * (n - 1)
+        for i in range(n):
+            graph.append(f"[{i}:v]setpts=PTS-STARTPTS,fps={rate},format=yuv420p,settb=AVTB[v{i}]")
+        offset, v_prev, a_prev = 0.0, "v0", "0:a"
+        for i in range(1, n):
+            offset += durs[i - 1] - d
+            graph.append(f"[{v_prev}][v{i}]xfade=transition=fade:duration={d:.3f}:offset={offset:.3f}[vx{i}]")
+            v_prev = f"vx{i}"
+            if has_audio:
+                graph.append(f"[{a_prev}][{i}:a]acrossfade=d={d:.3f}:c1=qsin:c2=qsin[ax{i}]")
+                a_prev = f"ax{i}"
+        v_label, a_label = v_prev, a_prev
+    else:
+        inputs = ""
+        for i, dur in enumerate(durs):
+            a_in = f"{i}:a"
+            fades = _fades(dur, 0.3, fade_in=i > 0, fade_out=i < n - 1) if join == "fade" else []
+            if has_audio and fades:
+                graph.append(f"[{a_in}]{','.join(fades)}[a{i}]")
+                a_in = f"a{i}"
+            inputs += f"[{i}:v][{a_in}]" if has_audio else f"[{i}:v]"
+        graph.append(f"{inputs}concat=n={n}:v=1:a={int(has_audio)}[vj]" + ("[aj]" if has_audio else ""))
+        v_label, a_label = "vj", "aj"
+
+    vf = _video_filter(config, *probe_video_size(video))
+    if vf:
+        graph.append(f"[{v_label}]{vf}[vf]")
+        v_label = "vf"
+    edge = _fades(total, fade_s) if has_audio else []
+    if edge:
+        graph.append(f"[{a_label}]{','.join(edge)}[ae]")
+        a_label = "ae"
+
+    cmd.extend(["-filter_complex", ";".join(graph), "-map", f"[{v_label}]"])
+    if has_audio:
+        cmd.extend(["-map", f"[{a_label}]"])
+    cmd.extend(_video_encode_args(config))
+    cmd.extend(_audio_encode_args(config, after_filter=True) if has_audio else ["-an"])
+    cmd.extend(["-movflags", "+faststart", str(out)])
+    _run_ffmpeg(cmd, title=title, config=config, on_progress=on_progress)
 
 
 def concat_clips(clip_paths: list[Path], out: Path, config: JobConfig | None = None) -> Path:

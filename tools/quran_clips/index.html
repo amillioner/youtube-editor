@@ -14,7 +14,14 @@
     background: var(--bg); color: var(--text);
     min-height: 100vh; padding: 24px;
   }
-  .wrap { max-width: 820px; margin: 0 auto; }
+  .wrap { max-width: 1280px; margin: 0 auto; }
+  .layout { display: grid; gap: 16px; align-items: start; }
+  .layout > * { min-width: 0; }
+  @media (min-width: 1000px) {
+    .layout { grid-template-columns: minmax(0, 1fr) 340px; }
+    .rail { position: sticky; top: 16px; }
+    #job_list { max-height: calc(100vh - 150px); overflow-y: auto; }
+  }
   h1 { font-size: 22px; margin-bottom: 4px; }
   .sub { color: var(--dim); margin-bottom: 20px; font-size: 13px; }
   .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
@@ -105,21 +112,121 @@
     border: 1px solid #3a4a40; border-radius: 4px; padding: 4px 6px;
     font-weight: 600; font-size: 14px;
   }
+  .seg {
+    display: flex; border: none; padding: 0; margin-top: 16px; flex-wrap: wrap;
+  }
+  .seg legend { font-weight: 600; margin-bottom: 6px; padding: 0; }
+  .seg label {
+    flex: 1; min-width: 130px; margin: 0; padding: 10px; text-align: center; font-size: 13px;
+    background: #243029; color: var(--dim); border: 1px solid #3a4a40; cursor: pointer;
+  }
+  .seg label:first-of-type { border-radius: 8px 0 0 8px; }
+  .seg label:last-of-type { border-radius: 0 8px 8px 0; }
+  .seg label + label { border-left: none; }
+  .seg label:has(input:checked) { background: var(--accent); color: #fff; }
+  .seg label:has(input:focus-visible) { outline: 2px solid var(--accent2); outline-offset: 2px; }
+  .seg input { position: absolute; opacity: 0; pointer-events: none; }
+  .pill {
+    display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px;
+    background: #1a2c24; color: var(--ok); border: 1px solid var(--accent);
+  }
+  [hidden] { display: none !important; }
+  .card h2 { font-size: 15px; margin-bottom: 8px; }
+  .job { padding: 12px 4px 12px 0; border-top: 1px solid #2a3830; }
+  .job-name { word-break: break-word; font-size: 13px; }
+  .job-status { font-size: 12px; color: var(--dim); margin: 2px 0 6px; word-break: break-word; }
+  .job-status.ok { color: var(--ok); }
+  .job-status.err { color: var(--err); }
+  .job .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .job #log { margin-top: 8px; }
+  .bar { height: 6px; border-radius: 3px; background: #243029; overflow: hidden; margin: 6px 0; }
+  .bar > div { height: 100%; background: var(--accent); }
+  .steps { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--dim); }
+  .steps .now { color: var(--text); font-weight: 600; }
+  .steps .past { color: var(--ok); }
+  .copy-btn:disabled { opacity: .45; cursor: default; }
+  video { width: 100%; max-height: 420px; background: #000; border-radius: 8px; display: block; }
+  /* Stays in view while the clip rows scroll under it */
+  #player_box.review { position: sticky; top: 0; z-index: 2; background: var(--panel); padding: 8px 0; }
+  #player_box.review video { max-height: 34vh; }
+  .track { position: relative; height: 22px; background: #243029; border-radius: 4px; margin: 8px 0; cursor: pointer; }
+  .track span { position: absolute; top: 3px; bottom: 3px; min-width: 2px; background: var(--accent); border-radius: 2px; }
+  .track span.alt { background: var(--accent2); }
+  .track i { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; }
+  .meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-bottom: 12px; }
+  .meta-grid label, .clip-row label { font-size: 12px; font-weight: 400; color: var(--dim); margin: 0; }
+  .meta-grid input, .clip-row input[type=text] { padding: 6px 8px; }
+  .clip-row { border-top: 1px solid #2a3830; padding: 12px 0; }
+  .clip-head { display: flex; gap: 8px; align-items: end; }
+  .clip-head label { flex: 1; }
+  .yt { font-size: 12px; margin: 6px 0; word-break: break-word; }
+  .yt.warn { color: var(--accent2); }
+  .yt.over { color: var(--err); }
+  .range { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 6px 0; font-size: 12px; }
+  .range .side { display: flex; gap: 3px; align-items: center; }
+  .range input[type=text] { width: 78px; text-align: center; font-variant-numeric: tabular-nums; }
+  .range input.bad { border-color: var(--err); }
+  .mini {
+    padding: 5px 7px; border-radius: 5px; background: #243029; color: var(--text);
+    border: 1px solid #3a4a40; font-size: 11px; cursor: pointer; white-space: nowrap;
+  }
+  .mini:hover { border-color: var(--accent); }
+  .url-bar { display: flex; gap: 6px; margin: 8px 0; }
+  .url-bar input { flex: 1; min-width: 0; }
+  .opts { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-top: 14px; font-size: 13px; }
+  .opts label { display: flex; align-items: center; gap: 6px; margin: 0; font-weight: 400; }
+  .opts select { background: #243029; color: var(--text); border: 1px solid #3a4a40; border-radius: 6px; padding: 6px; }
+  .pack textarea { min-height: 150px; margin: 6px 0; }
+  .pack .count { font-size: 12px; color: var(--dim); }
+  .pack .count.warn { color: var(--accent2); }
+  .pack .count.over { color: var(--err); }
+  .chip { display: inline-block; font-size: 12px; color: var(--accent2); margin-bottom: 8px; }
+  .copy-btn.go { background: var(--accent); color: #fff; }
+  .row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .check { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 10px 0 0; cursor: pointer; }
+  #toasts {
+    position: fixed; right: 20px; bottom: 20px; width: min(360px, calc(100vw - 40px));
+    display: flex; flex-direction: column; gap: 8px; z-index: 10;
+  }
+  .toast {
+    background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; padding: 12px;
+    box-shadow: 0 4px 16px #0008; word-break: break-word;
+  }
+  .toast.err { border-color: var(--err); color: var(--text); }
+  .toast .actions { margin-top: 8px; display: flex; gap: 8px; }
+  dialog {
+    margin: auto; width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 20px;
+    background: var(--panel); color: var(--text); border: 1px solid #3a4a40; border-radius: 10px;
+  }
+  dialog::backdrop { background: #000a; }
+  dialog h2 { font-size: 17px; margin-bottom: 4px; }
+  dialog h3 { font-size: 13px; margin: 16px 0 4px; }
+  dialog textarea { min-height: 260px; }
+  .reciter { display: flex; gap: 6px; margin-bottom: 6px; }
+  .reciter input:first-child { flex: 2; }
+  .reciter input:nth-child(2) { flex: 3; }
+  .dialog-foot { display: flex; gap: 8px; align-items: center; margin-top: 16px; }
+  .dialog-foot .err { flex: 1; }
+  dialog pre { background: #0c100e; padding: 10px; border-radius: 6px; font-size: 12px; white-space: pre-wrap; margin-top: 8px; }
 </style>
 </head>
 <body>
+<script src="/suite/nav.js"></script>
+<script src="/suite/folder.js"></script>
 <div class="wrap">
+  <button type="button" class="ghost" id="open_settings" style="float:right;margin:0">⚙ Settings</button>
   <h1>Quran Clips</h1>
   <p class="sub">Drop or select the video → paste the prayer summary → Cut.
     Auto: <strong>same Surah → one clip</strong> (all recited rak’ahs), <strong>different Surahs → one file per Surah</strong>
     (consecutive same Surah combined).
-    Override with the checkboxes. DeepSeek when keyed. Port <strong>8767</strong>.</p>
+    Override with the clip-mode control. Parse &amp; review lets you check and adjust every cut first.</p>
 
   <div class="tabs">
     <button type="button" id="tab_cut" class="active">1 · Cut</button>
     <button type="button" id="tab_pack">2 · Titles &amp; publish</button>
   </div>
 
+  <div class="layout"><main>
   <div id="screen_cut" class="screen active">
     <form id="form" class="card">
       <label>Video file</label>
@@ -130,6 +237,15 @@
         <div class="dz-file" id="dz_file" hidden></div>
         <input type="file" id="video" accept="video/*">
       </div>
+      <details id="folder_box"></details>
+      <details class="folder" id="yt_box">
+        <summary>Use a YouTube link</summary>
+        <div class="url-bar">
+          <input type="text" id="yt_url" placeholder="https://www.youtube.com/watch?v=…" aria-label="YouTube link" spellcheck="false">
+          <button type="button" class="mini" id="yt_get">Get video</button>
+        </div>
+        <p class="hint" id="yt_note">Fills in the title, and the summary when the description or chapters have times.</p>
+      </details>
 
       <label for="video_title" style="margin-top:16px">Video title</label>
       <p class="hint">Date, prayer, and place come from this — e.g. <strong>15th Feb 2025 Makkah Maghrib Sheikh Shamsaan</strong>. Fills from the file name; you can edit it.</p>
@@ -143,23 +259,14 @@
 * 2nd Segment: Al-Fatiha (3:58 - 4:26), Al-Baqarah (4:26 - 7:32)
 …"></textarea>
 
-      <div class="opt-row">
-        <label class="opt" for="one_clip">
-          <input type="checkbox" id="one_clip">
-          <span class="opt-text">
-            <span class="opt-title">One clip</span>
-            <span class="opt-hint">All recited rak’ahs in one file (2, 3, or 4). Includes Al-Fatiha from the first rak’ah if listed. Auto when they are the same Surah.</span>
-          </span>
-        </label>
-        <label class="opt" for="two_clips">
-          <input type="checkbox" id="two_clips">
-          <span class="opt-text">
-            <span class="opt-title">Separate clips</span>
-            <span class="opt-hint">One file per Surah. Consecutive rak’ahs of the same Surah (e.g. Al-Anfal twice) are combined. Auto when the rak’ahs are different Surahs.</span>
-          </span>
-        </label>
-      </div>
-      <p class="hint" style="margin-top:8px">Leave both unchecked to auto-pick. Check one to force that mode.</p>
+      <fieldset class="seg">
+        <legend>Clip mode</legend>
+        <label><input type="radio" name="clip_mode" value="auto" checked>Auto (recommended)</label>
+        <label><input type="radio" name="clip_mode" value="one">One clip</label>
+        <label><input type="radio" name="clip_mode" value="two">Separate by Surah</label>
+      </fieldset>
+      <p class="hint" style="margin-top:8px"><span id="mode_hint"></span>
+        <span class="pill" id="mode_pill" hidden></span></p>
 
       <div class="opt-row">
         <label class="opt" for="end_buffer">
@@ -176,56 +283,141 @@
         </label>
       </div>
 
+      <div class="opts" id="opts">
+        <label><input type="checkbox" id="opt_edge" checked> Fade sound in and out (0.3s)</label>
+        <label>Between rak’ahs
+          <select id="opt_join">
+            <option value="fade">Short fade</option>
+            <option value="crossfade">Crossfade (picture too)</option>
+            <option value="cut">Hard cut</option>
+          </select></label>
+        <label>Shape
+          <select id="opt_aspect">
+            <option value="source">Same as video</option>
+            <option value="9:16">9:16 Shorts (crops the sides)</option>
+            <option value="16:9">16:9 (adds bars)</option>
+          </select></label>
+        <label><input type="checkbox" id="opt_mp3"> Also save MP3</label>
+      </div>
+      <p class="hint" id="shorts_note" hidden>YouTube only treats vertical videos of up to 3 minutes as Shorts.</p>
+
       <div style="margin-top:12px">
-        <button type="button" class="ghost" id="btn_parse">Parse only (preview)</button>
+        <button type="button" class="ghost" id="btn_parse">Parse &amp; review</button>
+      </div>
+
+      <div id="player_box" hidden style="margin-top:12px">
+        <video id="player" controls preload="metadata"></video>
+        <div class="track" id="track" title="Click to seek" hidden></div>
+        <p class="hint" id="player_note"></p>
       </div>
 
       <div id="preview" class="preview" hidden>
-        <h3>Detected clips</h3>
+        <h3>Review clips</h3>
         <div class="meta" id="preview_meta"></div>
-        <ul id="preview_list"></ul>
-        <p class="hint" id="preview_warn"></p>
+        <p class="hint" id="stale_note" style="color:var(--accent2)" hidden>The title, summary or mode changed after you edited the clips. Your edits below are what will be cut. Parse again to replace them.</p>
+        <div class="meta-grid" id="meta_grid"></div>
+        <div id="clip_rows"></div>
+        <button type="button" class="mini" id="add_clip">+ Add clip</button>
+        <p class="hint" id="preview_warn" style="margin:10px 0 0"></p>
+        <p class="err" id="edit_errors" role="alert"></p>
       </div>
 
       <button type="submit" class="primary" id="btn" style="margin-top:16px">Parse &amp; cut clips</button>
       <div id="status" class="hint" style="margin-top:10px">Ready.</div>
-      <div id="log"></div>
     </form>
   </div>
 
   <div id="screen_pack" class="screen">
     <div class="card">
-      <p class="hint">Copy titles/descriptions into YouTube Studio. Open the output folder for MP4s.</p>
-      <div id="pack_list"><p class="hint">Nothing yet — run a cut first.</p></div>
+      <p class="hint" id="yt_account">Check each clip, then upload it as a private draft or copy the text into YouTube Studio.</p>
+      <div id="pack_list"><p class="hint">Nothing open. Pick a finished job, or run a cut first.</p></div>
     </div>
   </div>
+  </main>
+  <aside class="card rail">
+    <h2>Jobs</h2>
+    <div id="job_list"><p class="hint">Loading…</p></div>
+  </aside>
+  </div>
 </div>
+<dialog id="settings" aria-labelledby="settings_title">
+  <h2 id="settings_title">Settings</h2>
+  <p class="hint">Used for new cuts and re-cuts. Clips you already made keep their text.</p>
+  <h3>Reciters</h3>
+  <p class="hint">Any short name on the right becomes the full name in titles and descriptions. Separate short names with commas.</p>
+  <div id="set_reciters"></div>
+  <button type="button" class="mini" id="add_reciter">+ Add reciter</button>
+  <h3><label for="set_place">Default place</label></h3>
+  <p class="hint">Used when neither the title nor the summary names one.</p>
+  <input type="text" id="set_place" maxlength="60">
+  <h3><label for="set_description">Description</label></h3>
+  <p class="hint">Fields: {title} {surah} {reciter} {prayer} {place} {date} {where} {on_date} {led_by} {notes} {hashtags}.
+    A line with {reciter}, {date} or {notes} is left out when that is not known. {on_date} and {led_by} can sit mid-sentence.</p>
+  <textarea id="set_description"></textarea>
+  <h3><label for="set_hashtags">Hashtags</label></h3>
+  <p class="hint">Fields: {surah} {prayer} {place} {reciter}. The first 10 are used.</p>
+  <input type="text" id="set_hashtags">
+  <details style="margin-top:12px"><summary>Example with these settings</summary><pre id="set_sample"></pre></details>
+  <div class="dialog-foot">
+    <span class="err" id="set_error" role="alert"></span>
+    <button type="button" class="mini" id="set_reset">Fill in the defaults</button>
+    <button type="button" class="mini" id="set_cancel">Cancel</button>
+    <button type="button" class="copy-btn go" id="set_save">Save</button>
+  </div>
+</dialog>
+<div id="toasts" role="status" aria-live="polite"></div>
 
 <script>
 const statusEl = document.getElementById('status');
-const logEl = document.getElementById('log');
 const packList = document.getElementById('pack_list');
 const btn = document.getElementById('btn');
 const preview = document.getElementById('preview');
 const videoInput = document.getElementById('video');
 const dropzone = document.getElementById('dropzone');
 const dzFile = document.getElementById('dz_file');
-const oneClip = document.getElementById('one_clip');
-const twoClips = document.getElementById('two_clips');
 const endBuffer = document.getElementById('end_buffer');
 const endBufferInput = document.getElementById('end_buffer_s');
 const videoTitle = document.getElementById('video_title');
-let lastPackaging = null;
-let lastParsed = null;
-let selectedVideo = null;
-const activePolls = new Map();
+const summaryEl = document.getElementById('summary');
+// { kind: 'file', file } | { kind: 'local', path } | { kind: 'youtube', id, url } | { kind: 'recut', jobId }
+let source = null;
+let parseToken = 0; // bumped whenever a preview response would be out of date
 
-oneClip.addEventListener('change', () => {
-  if (oneClip.checked) twoClips.checked = false;
-});
-twoClips.addEventListener('change', () => {
-  if (twoClips.checked) oneClip.checked = false;
-});
+const MODE_HINTS = {
+  auto: 'Same Surah → one clip. Different Surahs → one file per Surah.',
+  one: 'All recited rak’ahs in one file, with Al-Fatiha from the first rak’ah if listed.',
+  two: 'One file per Surah. Consecutive rak’ahs of the same Surah are combined.',
+};
+const modeInputs = [...document.querySelectorAll('input[name=clip_mode]')];
+const modePill = document.getElementById('mode_pill');
+
+let editor = null;   // clips under review: { clips, meta, titles, dirty, rev }
+
+function modeChanged() {
+  document.getElementById('mode_hint').textContent = MODE_HINTS[clipMode()];
+  inputsChanged();
+}
+
+// Never throw away hand edits because an input changed; say they are out of step instead.
+function inputsChanged() {
+  if (editor && editor.dirty) {
+    parseToken += 1;
+    modePill.hidden = true;
+    document.getElementById('stale_note').hidden = false;
+  } else clearPreview();
+}
+
+function clearPreview() {
+  parseToken += 1;
+  editor = null;
+  preview.hidden = true;
+  playerBox.classList.remove('review');
+  modePill.hidden = true;
+  btn.textContent = 'Parse & cut clips';
+  drawTrack();
+}
+
+modeInputs.forEach((el) => el.addEventListener('change', modeChanged));
 
 endBufferInput.addEventListener('click', (e) => {
   e.preventDefault();
@@ -235,9 +427,7 @@ endBufferInput.addEventListener('click', (e) => {
 endBufferInput.addEventListener('mousedown', (e) => e.stopPropagation());
 
 function clipMode() {
-  if (oneClip.checked) return 'one';
-  if (twoClips.checked) return 'two';
-  return 'auto';
+  return modeInputs.find((el) => el.checked).value;
 }
 
 function endBufferS() {
@@ -252,12 +442,43 @@ function stemFromFilename(name) {
 }
 
 function videoTitleValue() {
-  return (videoTitle.value || '').trim() || (selectedVideo ? stemFromFilename(selectedVideo.name) : '');
+  return (videoTitle.value || '').trim() || (source ? source.title : '');
 }
 
 videoTitle.addEventListener('input', () => {
-  videoTitle.dataset.user = '1';
+  // Emptying the field hands it back to auto-fill from the file name.
+  if (videoTitle.value.trim()) videoTitle.dataset.user = '1';
+  else delete videoTitle.dataset.user;
+  inputsChanged();
 });
+summaryEl.addEventListener('input', inputsChanged);
+
+function resetForm() {
+  editor = null;
+  source = null;
+  setPlayer('');
+  restoreSettings();
+  ytNote.textContent = '';
+  videoInput.value = '';
+  dzFile.hidden = true;
+  dzFile.textContent = '';
+  videoTitle.value = '';
+  delete videoTitle.dataset.user;
+  summaryEl.value = '';
+  modeInputs.forEach((el) => { el.checked = el.value === 'auto'; });
+  modeChanged();
+}
+
+function setSource(next, playerSrc, label) {
+  // Title, times and settings of a re-cut belong to its own video.
+  if (source && source.kind === 'recut') resetForm();
+  source = next;
+  setPlayer(playerSrc);
+  dzFile.hidden = false;
+  dzFile.textContent = label;
+  if (videoTitle.dataset.user !== '1') videoTitle.value = next.title;
+  inputsChanged();
+}
 
 function setVideoFile(file) {
   if (!file) return;
@@ -266,17 +487,13 @@ function setVideoFile(file) {
     statusEl.className = 'err';
     return;
   }
-  selectedVideo = file;
+  setSource({ kind: 'file', file, title: stemFromFilename(file.name) },
+    URL.createObjectURL(file), `${file.name} (${fmtSize(file.size)})`);
   try {
     const dt = new DataTransfer();
     dt.items.add(file);
     videoInput.files = dt.files;
-  } catch (_) { /* some browsers block DataTransfer assign — selectedVideo is enough */ }
-  dzFile.hidden = false;
-  dzFile.textContent = `${file.name} (${(file.size / (1024 * 1024)).toFixed(1)} MB)`;
-  if (videoTitle.dataset.user !== '1') {
-    videoTitle.value = stemFromFilename(file.name);
-  }
+  } catch (_) { /* some browsers block DataTransfer assign — source is enough */ }
   statusEl.textContent = 'Video ready.';
   statusEl.className = 'ok';
 }
@@ -316,10 +533,204 @@ dropzone.addEventListener('drop', (e) => {
   });
 });
 
+/* ---- Pick from a folder: the server reads the file in place ---- */
+folderPicker(document.getElementById('folder_box'), 'quranClipsFolder', (f) => {
+  setSource({ kind: 'local', path: f.path, title: stemFromFilename(f.name) },
+    `/api/local-media?path=${encodeURIComponent(f.path)}`, `${f.name} (${fmtSize(f.size)}, read in place)`);
+  statusEl.textContent = 'Video ready.';
+  statusEl.className = 'ok';
+});
+
+/* ---- YouTube link ---- */
+const ytUrl = document.getElementById('yt_url');
+const ytGet = document.getElementById('yt_get');
+const ytNote = document.getElementById('yt_note');
+
+async function getYouTube() {
+  if (!ytUrl.value.trim() || ytGet.disabled) return;
+  ytGet.disabled = true;
+  ytNote.textContent = 'Reading the video’s details…';
+  try {
+    const res = await fetch('/api/youtube-info', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: ytUrl.value }),
+    });
+    const info = await res.json();
+    if (!res.ok) throw new Error(info.error);
+    setSource({ kind: 'youtube', id: info.id, url: info.url, title: info.title }, '', `YouTube: ${info.title}`);
+    let filled = '';
+    if (info.summary && !summaryEl.value.trim()) {
+      summaryEl.value = info.summary;
+      inputsChanged();
+      filled = ' Times were found and added to the summary.';
+    } else if (!info.summary) filled = ' No times were found, so paste a summary.';
+    watchDownload(source, filled);
+  } catch (e) {
+    ytNote.textContent = e.message;
+  } finally {
+    ytGet.disabled = false;
+  }
+}
+
+async function watchDownload(target, extra) {
+  while (source === target) {
+    try {
+      const st = await (await fetch(`/api/youtube-download?id=${target.id}`)).json();
+      if (source !== target) return;
+      if (st.status === 'done') {
+        ytNote.textContent = `Downloaded.${extra}`;
+        setPlayer(`/api/youtube-media?id=${target.id}`);
+        return;
+      }
+      if (st.status !== 'running') {
+        ytNote.textContent = st.error || 'The download stopped. Press Get video again.';
+        return;
+      }
+      ytNote.textContent = `Downloading… ${st.percent}%. You can carry on; the cut waits for it.${extra}`;
+    } catch (_) { /* server busy or restarting: try again */ }
+    await new Promise((done) => setTimeout(done, 1000));
+  }
+}
+
+ytGet.onclick = getYouTube;
+ytUrl.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); getYouTube(); }
+});
+
+/* ---- Export options, remembered between visits ---- */
+const optEdge = document.getElementById('opt_edge');
+const optJoin = document.getElementById('opt_join');
+const optAspect = document.getElementById('opt_aspect');
+const optMp3 = document.getElementById('opt_mp3');
+
+function exportOptions() {
+  return { edge_fade: optEdge.checked, join: optJoin.value, aspect: optAspect.value, mp3: optMp3.checked };
+}
+
+function setExportOptions(o) {
+  if ('edge_fade' in o) optEdge.checked = o.edge_fade;
+  if (o.join) optJoin.value = o.join;
+  if (o.aspect) optAspect.value = o.aspect;
+  if ('mp3' in o) optMp3.checked = o.mp3;
+  document.getElementById('shorts_note').hidden = optAspect.value !== '9:16';
+}
+
+document.getElementById('opts').addEventListener('change', () => {
+  setExportOptions(exportOptions());
+  // A re-cut's settings are its own; do not make them the default.
+  if (!savedSettings) localStorage.setItem('quranClipsOptions', JSON.stringify(exportOptions()));
+});
+
 document.getElementById('tab_cut').onclick = () => showTab('cut');
 document.getElementById('tab_pack').onclick = () => {
+  // Nothing opened yet: show the newest finished job.
+  if (!shownPackId) {
+    const newest = jobs.find((j) => j.status === 'done');
+    if (newest) openPack(newest.job_id);
+  }
   showTab('pack');
-  if (lastPackaging) renderPack(lastPackaging);
+};
+
+/* ---- Settings: reciter names, default place, description and hashtags ---- */
+const settings = document.getElementById('settings');
+const setReciters = document.getElementById('set_reciters');
+const setError = document.getElementById('set_error');
+let presetDefaults = null;
+let sampleToken = 0;
+
+function addReciter(reciter) {
+  const row = document.createElement('div');
+  row.className = 'reciter';
+  const input = (label, value) => {
+    const el = document.createElement('input');
+    el.type = 'text';
+    el.placeholder = label;
+    el.setAttribute('aria-label', label);
+    el.value = value;
+    row.appendChild(el);
+    return el;
+  };
+  const name = input('Full name', reciter.name);
+  input('Short names', reciter.aliases.join(', '));
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.className = 'mini';
+  remove.textContent = 'Remove';
+  remove.onclick = () => { row.remove(); previewSettings(); };
+  row.appendChild(remove);
+  setReciters.appendChild(row);
+  return name;
+}
+
+function fillSettings(p) {
+  setReciters.replaceChildren();
+  p.reciters.forEach(addReciter);
+  document.getElementById('set_place').value = p.default_place;
+  document.getElementById('set_description').value = p.description;
+  document.getElementById('set_hashtags').value = p.hashtags;
+}
+
+function settingsValue() {
+  return {
+    default_place: document.getElementById('set_place').value,
+    reciters: [...setReciters.children].map((row) => {
+      const [name, aliases] = row.querySelectorAll('input');
+      return { name: name.value, aliases: aliases.value.split(',').map((a) => a.trim()).filter(Boolean) };
+    }).filter((x) => x.name.trim() || x.aliases.length),
+    description: document.getElementById('set_description').value,
+    hashtags: document.getElementById('set_hashtags').value,
+  };
+}
+
+async function sendSettings(url) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(settingsValue()),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  return data;
+}
+
+async function previewSettings() {
+  const token = ++sampleToken;
+  let error = '';
+  let sample = null;
+  try {
+    ({ sample } = await sendSettings('/api/presets/preview'));
+  } catch (e) { error = e.message; }
+  if (token !== sampleToken) return;
+  setError.textContent = error;
+  if (sample) document.getElementById('set_sample').textContent = sample.description;
+}
+
+document.getElementById('open_settings').onclick = async () => {
+  try {
+    const data = await (await fetch('/api/presets')).json();
+    presetDefaults = data.defaults;
+    fillSettings(data.presets);
+    settings.showModal();
+    await previewSettings();
+    if (data.error) setError.textContent = `${data.error}. The defaults are shown; saving replaces the file.`;
+  } catch (e) {
+    alert(`Could not open Settings: ${e.message}`);
+  }
+};
+settings.addEventListener('input', previewSettings);
+document.getElementById('add_reciter').onclick = () => addReciter({ name: '', aliases: [] }).focus();
+document.getElementById('set_reset').onclick = () => { fillSettings(presetDefaults); previewSettings(); };
+document.getElementById('set_cancel').onclick = () => settings.close();
+document.getElementById('set_save').onclick = async () => {
+  sampleToken += 1;
+  try {
+    await sendSettings('/api/presets');
+    settings.close();
+    if (editor) refreshTitles();
+  } catch (e) {
+    setError.textContent = e.message;
+  }
 };
 
 function showTab(which) {
@@ -330,51 +741,378 @@ function showTab(which) {
 }
 
 function escapeHtml(s) {
-  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
-function showPreview(data) {
-  lastParsed = data;
+/* ---- Player ---- */
+const player = document.getElementById('player');
+const playerBox = document.getElementById('player_box');
+const playerNote = document.getElementById('player_note');
+const track = document.getElementById('track');
+let playerUrl = '';
+let stopAt = null;
+
+function setPlayer(url) {
+  if (playerUrl.startsWith('blob:')) URL.revokeObjectURL(playerUrl);
+  playerUrl = url;
+  stopAt = null;
+  player.pause();
+  if (url) player.src = url;
+  else player.removeAttribute('src');
+  player.load();
+  playerBox.hidden = !url;
+  playerNote.textContent = '';
+  drawTrack();
+}
+
+player.addEventListener('error', () => {
+  if (playerUrl) playerNote.textContent = 'This browser can’t play this video format. Cutting still works.';
+});
+player.addEventListener('loadedmetadata', () => { drawTrack(); if (editor) checkEditor(); });
+player.addEventListener('pause', () => { stopAt = null; });
+player.addEventListener('timeupdate', movePlayhead);
+player.addEventListener('seeked', movePlayhead);
+setInterval(() => { if (stopAt !== null && player.currentTime >= stopAt) player.pause(); }, 40);
+
+function playRange(from, to) {
+  if (!playerUrl) { statusEl.textContent = 'Select the video to preview it.'; statusEl.className = 'err'; return; }
+  player.pause();
+  stopAt = null;
+  player.currentTime = Math.max(0, from);
+  // 'pause' fires asynchronously and clears stopAt, so set it once playback starts.
+  player.play().then(() => { stopAt = to; }).catch(() => {});
+}
+
+function drawTrack() {
+  const total = player.duration;
+  track.hidden = !(editor && Number.isFinite(total) && total > 0);
+  if (track.hidden) return;
+  track.innerHTML = '';
+  editor.clips.forEach((c, i) => c.segments.forEach((g) => {
+    if (!(g.end_s > g.start_s)) return;
+    const el = document.createElement('span');
+    el.className = i % 2 ? 'alt' : '';
+    el.style.left = `${100 * g.start_s / total}%`;
+    el.style.width = `${100 * (g.end_s - g.start_s) / total}%`;
+    el.title = `${c.surah} ${fmtTime(g.start_s)}–${fmtTime(g.end_s)}`;
+    track.appendChild(el);
+  }));
+  track.appendChild(document.createElement('i'));
+  movePlayhead();
+}
+
+function movePlayhead() {
+  const head = track.querySelector('i');
+  if (head) head.style.left = `${100 * player.currentTime / player.duration}%`;
+}
+
+track.addEventListener('click', (e) => {
+  const box = track.getBoundingClientRect();
+  player.currentTime = player.duration * (e.clientX - box.left) / box.width;
+});
+
+/* ---- Clip editor ---- */
+function fmtTime(s) {
+  if (!Number.isFinite(s)) return '';
+  const ms = Math.round(s * 1000);
+  const h = Math.floor(ms / 3600000);
+  const m = Math.floor(ms / 60000) % 60;
+  const sec = Math.floor(ms / 1000) % 60;
+  const frac = ms % 1000 ? `.${String(ms % 1000).padStart(3, '0').replace(/0+$/, '')}` : '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${h ? `${h}:${pad(m)}` : m}:${pad(sec)}${frac}`;
+}
+
+function parseTime(text) {
+  const t = text.trim();
+  if (!/^(\d+:){0,2}\d+(\.\d+)?$/.test(t)) return NaN;
+  return t.split(':').reduce((total, part) => total * 60 + parseFloat(part), 0);
+}
+
+const META_FIELDS = [['sheikh', 'Reciter'], ['prayer', 'Prayer'], ['place', 'Place'], ['date', 'Date']];
+
+function openEditor(clips, meta, dirty) {
+  editor = { clips, meta: { ...meta }, titles: [], dirty, rev: 0 };
   preview.hidden = false;
-  const m = data.meta || {};
-  const reason = data.mode_reason || (data.split_rakahs ? 'two clips' : 'one clip');
-  const pad = Number(data.end_buffer_s);
-  const snap = data.end_snap || (Number.isFinite(pad) && pad > 0 ? 'next_sound' : 'listed');
-  const padNote = snap === 'next_sound'
-    ? ` · ends snap to next sound (max ${pad}s wait)`
-    : '';
-  document.getElementById('preview_meta').textContent =
-    `${data.parser || '?'} · ${reason} · ${m.prayer || '?'} · ${m.sheikh || '?'} · ${m.place || '?'} · ${m.date || '?'}${padNote}`;
-  if (clipMode() === 'auto') {
-    oneClip.checked = !data.split_rakahs;
-    twoClips.checked = !!data.split_rakahs;
-  }
-  const ul = document.getElementById('preview_list');
-  ul.innerHTML = '';
-  (data.clips || []).forEach((c, i) => {
-    const li = document.createElement('li');
-    const segs = c.segments;
-    let range = `${c.start_s}s → ${c.end_s}s`;
-    if (Array.isArray(segs) && segs.length >= 2) {
-      range = segs.map((s, j) => {
-        const ords = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th'];
-        const label = `${ords[j] || (j + 1)} rak’ah`;
-        const a = s.start || `${s.start_s}s`;
-        const b = s.end || `${s.end_s}s`;
-        return `${label} ${a}–${b}`;
-      }).join(' then ') + ' · one clip';
-    }
-    li.innerHTML = `<strong>${i + 1}.</strong> ${escapeHtml(c.surah)}
-      <span style="color:var(--dim)"> (${escapeHtml(range)})</span><br>
-      <span style="font-size:12px;color:var(--ok)">${c.title_len} chars · ${escapeHtml(c.youtube_title)}</span>`;
-    ul.appendChild(li);
+  playerBox.classList.add('review');
+  document.getElementById('stale_note').hidden = true;
+  const grid = document.getElementById('meta_grid');
+  grid.innerHTML = '';
+  META_FIELDS.forEach(([key, label]) => {
+    const wrap = document.createElement('label');
+    wrap.textContent = label;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.value = editor.meta[key] || '';
+    input.oninput = () => { editor.meta[key] = input.value; edited(); };
+    wrap.appendChild(input);
+    grid.appendChild(wrap);
   });
-  const w = (data.warnings || []).join(' ');
-  document.getElementById('preview_warn').textContent = w || 'Adhan / Ruku / Taslim lines were skipped.';
+  renderClips();
+  refreshTitles();
+}
+
+function edited() {
+  editor.dirty = true;
+  editor.rev += 1;
+  checkEditor();
+  drawTrack();
+  clearTimeout(edited.timer);
+  edited.timer = setTimeout(refreshTitles, 250);
+}
+
+// Rows were added, removed, merged or split.
+function restructured() {
+  renderClips();
+  edited();
+}
+
+function editorErrors() {
+  const out = [];
+  const total = player.duration;
+  if (!editor.clips.length) out.push('Add at least one clip.');
+  editor.clips.forEach((c, i) => {
+    if (!c.surah.trim()) out.push(`Clip ${i + 1} needs a Surah label.`);
+    c.segments.forEach((g, j) => {
+      const name = c.segments.length > 1 ? `Clip ${i + 1}, part ${j + 1}` : `Clip ${i + 1}`;
+      if (!Number.isFinite(g.start_s) || !Number.isFinite(g.end_s)) out.push(`${name}: use times like 3:12 or 1:03:12.5.`);
+      else if (g.end_s <= g.start_s) out.push(`${name}: the end must be after the start.`);
+      else if (Number.isFinite(total) && g.end_s > total + 1) out.push(`${name} ends after the video does (${fmtTime(total)}).`);
+      if (j && g.start_s < c.segments[j - 1].end_s) out.push(`${name} overlaps the part before it.`);
+    });
+  });
+  return out;
+}
+
+function checkEditor() {
+  const errors = editorErrors();
+  document.getElementById('edit_errors').textContent = errors.join(' ');
+  btn.textContent = `Cut ${editor.clips.length} clip${editor.clips.length === 1 ? '' : 's'}`;
+  return errors;
+}
+
+async function refreshTitles() {
+  const target = editor;
+  if (!target || editorErrors().length) return;
+  const rev = target.rev;
+  try {
+    const res = await fetch('/api/preview-titles', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...target.meta, clips: clipPayload() }),
+    });
+    const data = await res.json();
+    if (!res.ok || editor !== target || target.rev !== rev) return;
+    target.titles = data.clips.map((c) => c.youtube_title);
+    showTitles();
+  } catch (_) { /* titles are rebuilt by the server when cutting */ }
+}
+
+function showTitles() {
+  document.querySelectorAll('#clip_rows .yt').forEach((el, i) => {
+    const t = editor.titles[i] || '';
+    // The title builder drops place, then date, to stay under YouTube's 100 characters.
+    const lost = ['place', 'date'].filter((k) => t && (editor.meta[k] || '').trim() && !t.includes(editor.meta[k].trim()));
+    el.textContent = t ? `${t.length}/100 · ${t}${lost.length ? ` (${lost.join(' and ')} left out to fit)` : ''}` : '';
+    el.className = `yt${t.length > 100 ? ' over' : t.length >= 90 ? ' warn' : ''}`;
+  });
+}
+
+function clipPayload() {
+  return editor.clips.map((c) => ({
+    surah: c.surah,
+    notes: c.notes || '',
+    start_s: c.segments[0].start_s,
+    end_s: c.segments[c.segments.length - 1].end_s,
+    segments: c.segments,
+  }));
+}
+
+function mini(label, title, onClick) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'mini';
+  b.textContent = label;
+  b.title = title;
+  b.setAttribute('aria-label', title);
+  b.onclick = onClick;
+  return b;
+}
+
+function timeSide(seg, key, label) {
+  const side = document.createElement('div');
+  side.className = 'side';
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.value = fmtTime(seg[key]);
+  input.setAttribute('aria-label', label);
+  const set = (value) => {
+    seg[key] = value;
+    input.value = fmtTime(value);
+    input.classList.remove('bad');
+    edited();
+  };
+  input.oninput = () => {
+    seg[key] = parseTime(input.value);
+    input.classList.toggle('bad', !Number.isFinite(seg[key]));
+    edited();
+  };
+  const nudge = (d) => mini(`${d > 0 ? '+' : '−'}${Math.abs(d)}`, `${label}: ${d > 0 ? 'later' : 'earlier'} by ${Math.abs(d)} s`, () => {
+    if (Number.isFinite(seg[key])) set(Math.max(0, Math.round((seg[key] + d) * 1000) / 1000));
+  });
+  side.append(
+    label, nudge(-1), nudge(-0.5), input, nudge(0.5), nudge(1),
+    mini('Now', `${label}: use the player’s current time`, () => { if (playerUrl) set(Math.round(player.currentTime * 10) / 10); }),
+  );
+  return side;
+}
+
+function renderClips() {
+  const box = document.getElementById('clip_rows');
+  box.innerHTML = '';
+  editor.clips.forEach((c, i) => {
+    const row = document.createElement('div');
+    row.className = 'clip-row';
+    const head = document.createElement('div');
+    head.className = 'clip-head';
+    const label = document.createElement('label');
+    label.textContent = `Clip ${i + 1}`;
+    const name = document.createElement('input');
+    name.type = 'text';
+    name.value = c.surah;
+    name.oninput = () => { c.surah = name.value; edited(); };
+    label.appendChild(name);
+    head.append(label, mini('Remove', `Remove clip ${i + 1}`, () => { editor.clips.splice(i, 1); restructured(); }));
+    const title = document.createElement('div');
+    title.className = 'yt';
+    row.append(head, title);
+
+    c.segments.forEach((g, j) => {
+      const r = document.createElement('div');
+      r.className = 'range';
+      r.append(
+        timeSide(g, 'start_s', 'Start'),
+        timeSide(g, 'end_s', 'End'),
+        mini('▶ First 5s', 'Play the first 5 seconds', () => playRange(g.start_s, Math.min(g.start_s + 5, g.end_s))),
+        mini('▶ Last 5s', 'Play the last 5 seconds', () => playRange(Math.max(g.start_s, g.end_s - 5), g.end_s)),
+        mini('▶ All', 'Play this part', () => playRange(g.start_s, g.end_s)),
+      );
+      if (c.segments.length > 1) {
+        r.appendChild(mini('✕', `Remove part ${j + 1} of clip ${i + 1}`, () => {
+          c.segments.splice(j, 1);
+          c.notes = '';
+          restructured();
+        }));
+      }
+      row.appendChild(r);
+    });
+
+    const actions = document.createElement('div');
+    actions.className = 'row-actions';
+    actions.appendChild(mini('+ Add part', 'Add another rak’ah to this clip', () => {
+      const from = c.segments[c.segments.length - 1].end_s;
+      c.segments.push({ start_s: from, end_s: from + 60 });
+      c.notes = '';
+      restructured();
+    }));
+    if (c.segments.length > 1) {
+      actions.appendChild(mini('Split into separate clips', 'Make each part its own clip', () => {
+        editor.clips.splice(i, 1, ...c.segments.map((g) => ({ surah: c.surah, notes: '', segments: [g] })));
+        restructured();
+      }));
+    }
+    if (i + 1 < editor.clips.length) {
+      actions.appendChild(mini('Merge with next', `Combine clips ${i + 1} and ${i + 2} into one file`, () => {
+        const next = editor.clips[i + 1];
+        const extra = next.surah.replace(/^Surah\s+/i, '').replace(/^Al-Fatiha\s*&\s*/i, '').replace(/\s*\(continued\)$/i, '');
+        const surah = !extra || c.surah.includes(extra) ? c.surah : `${c.surah} & ${extra}`;
+        editor.clips.splice(i, 2, { surah, notes: '', segments: [...c.segments, ...next.segments] });
+        restructured();
+      }));
+    }
+    row.appendChild(actions);
+    box.appendChild(row);
+  });
+  editor.titles = [];
+  checkEditor();
+  drawTrack();
+}
+
+document.getElementById('add_clip').onclick = () => {
+  const last = editor.clips[editor.clips.length - 1];
+  const from = last ? last.segments[last.segments.length - 1].end_s : 0;
+  editor.clips.push({ surah: 'Surah Al-Fatiha & ', notes: '', segments: [{ start_s: from, end_s: from + 60 }] });
+  restructured();
+};
+
+function showPreview(data) {
+  const reason = data.mode_reason || '';
+  restoreEndBuffer(); // freshly parsed times are the listed ones again
+  const snap = endBufferS() > 0 ? ` · ends will run on to the next sound (max ${endBufferS()}s)` : '';
+  document.getElementById('preview_meta').textContent = `${data.parser || '?'} · ${reason}${snap}`;
+  if (clipMode() === 'auto') {
+    modePill.textContent = `Auto → ${data.split_rakahs ? 'Separate by Surah' : 'One clip'}`;
+    modePill.hidden = false;
+  }
+  document.getElementById('preview_warn').textContent =
+    (data.warnings || []).join(' ') || 'Adhan / Ruku / Taslim lines were skipped.';
+  openEditor(data.clips.map((c, i) => ({
+    surah: c.surah,
+    notes: ((data.clips_raw || [])[i] || {}).notes || '',
+    segments: (c.segments && c.segments.length ? c.segments : [c]).map((g) => ({ start_s: g.start_s, end_s: g.end_s })),
+  })), data.meta || {}, false);
+}
+
+/* ---- Re-cut a saved job ---- */
+let savedSettings = null; // the user's own settings, restored after a re-cut
+
+function restoreSettings() {
+  if (!savedSettings) return;
+  restoreEndBuffer();
+  setExportOptions(savedSettings.options);
+  savedSettings = null;
+}
+
+function restoreEndBuffer() {
+  if (savedSettings) [endBuffer.checked, endBufferInput.value] = savedSettings.endBuffer;
+}
+
+async function loadRecut(jobId) {
+  if ((source || summaryEl.value.trim())
+      && !confirm('Replace what is in the form with this job?')) return;
+  const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`);
+  const data = await res.json();
+  const edit = data.edit;
+  if (!res.ok || !edit || !edit.has_source) {
+    showTab('cut');
+    statusEl.textContent = data.error || 'The original video of this job is no longer on disk.';
+    statusEl.className = 'err';
+    return;
+  }
+  resetForm();
+  source = { kind: 'recut', jobId, title: edit.video_title };
+  setPlayer(`/api/media/${encodeURIComponent(jobId)}/source`);
+  dzFile.hidden = false;
+  dzFile.textContent = `Using the saved video of “${jobId}”`;
+  videoTitle.value = edit.video_title;
+  videoTitle.dataset.user = '1';
+  summaryEl.value = edit.summary || '';
+  savedSettings = { endBuffer: [endBuffer.checked, endBufferInput.value], options: exportOptions() };
+  setExportOptions(edit.options || {});
+  endBuffer.checked = edit.end_buffer_s > 0;
+  if (edit.end_buffer_s > 0) endBufferInput.value = edit.end_buffer_s;
+  document.getElementById('preview_meta').textContent = `Re-cutting “${jobId}”. The old clips are kept; this saves a new copy.`;
+  document.getElementById('preview_warn').textContent = edit.ends_include_sound
+    ? 'These end times already run to the next sound, so “Until next sound” is off for this cut.' : '';
+  openEditor(edit.clips, edit.meta, true);
+  showTab('cut');
+  statusEl.textContent = 'Adjust the clips, then cut.';
+  statusEl.className = 'ok';
+  playerBox.scrollIntoView({ block: 'start' });
 }
 
 document.getElementById('btn_parse').onclick = async () => {
-  const summary = document.getElementById('summary').value.trim();
+  const summary = summaryEl.value.trim();
   if (!summary) {
     statusEl.textContent = 'Paste a summary first.';
     statusEl.className = 'err';
@@ -382,6 +1120,7 @@ document.getElementById('btn_parse').onclick = async () => {
   }
   statusEl.textContent = 'Parsing…';
   statusEl.className = 'hint';
+  const token = ++parseToken;
   try {
     const res = await fetch('/api/parse-summary', {
       method: 'POST',
@@ -394,21 +1133,111 @@ document.getElementById('btn_parse').onclick = async () => {
       }),
     });
     const data = await res.json();
+    if (token !== parseToken) { clearParsing(); return; }
     if (!res.ok) throw new Error(data.error || 'Parse failed');
     showPreview(data);
     statusEl.textContent = `Found ${data.clips.length} clip(s).`;
     statusEl.className = 'ok';
   } catch (e) {
+    if (token !== parseToken) { clearParsing(); return; }
     statusEl.textContent = e.message || String(e);
     statusEl.className = 'err';
   }
 };
 
+// A preview went stale mid-request; leave any newer status message alone.
+function clearParsing() {
+  if (statusEl.textContent !== 'Parsing…') return;
+  statusEl.textContent = 'Inputs changed — parse again to preview.';
+  statusEl.className = 'hint';
+}
+
+async function copyText(button, text) {
+  const label = button.dataset.label || (button.dataset.label = button.textContent);
+  try {
+    await navigator.clipboard.writeText(text);
+    button.textContent = 'Copied ✓';
+  } catch (_) {
+    button.textContent = 'Copy failed';
+  }
+  clearTimeout(button._copyTimer);
+  button._copyTimer = setTimeout(() => { button.textContent = label; }, 1500);
+}
+
+async function postJob(jobId, action, body) {
+  const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/${action}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed');
+}
+
+/* ---- YouTube drafts ---- */
+let account = { ready: false, message: '' };
+
+async function refreshAccount() {
+  try {
+    account = await (await fetch('/api/youtube-account')).json();
+  } catch (_) { return; }
+  document.getElementById('yt_account').textContent = account.ready
+    ? 'Check each clip, then upload it as a private draft. Nothing is public until you publish it in YouTube Studio.'
+    : `Copy the text into YouTube Studio. ${account.message}`;
+}
+
+function showPublish(div, upload) {
+  const box = div.querySelector('[data-publish]');
+  const id = div.clip.youtube_id;
+  const key = JSON.stringify([id, upload, account.ready]);
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  box.replaceChildren();
+  if (id) {
+    const a = document.createElement('a');
+    a.href = `https://studio.youtube.com/video/${encodeURIComponent(id)}/edit`;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.textContent = 'Open draft in YouTube Studio';
+    box.appendChild(a);
+    return;
+  }
+  const busy = upload && (upload.status === 'queued' || upload.status === 'uploading');
+  const b = smallButton(busy ? (upload.status === 'queued' ? 'Waiting to upload…' : `Uploading… ${upload.percent}%`) : 'Upload as private draft', () => div.publish());
+  b.disabled = busy || !account.ready;
+  b.title = account.ready ? '' : account.message;
+  box.appendChild(b);
+  if (upload && upload.status === 'error') {
+    const e = document.createElement('span');
+    e.className = 'err';
+    e.textContent = upload.error;
+    box.appendChild(e);
+  }
+}
+
+// Updates only the upload row, so half-typed title edits are left alone.
+async function refreshPublish(uploads) {
+  const cards = [...packList.querySelectorAll('.pack')];
+  const mine = uploads.filter((u) => u.job_id === shownPackId);
+  const landed = mine.filter((u) => u.status === 'done')
+    .map((u) => cards.find((c) => c.dataset.clip === u.clip_id)).filter((c) => c && !c.clip.youtube_id);
+  if (landed.length) {
+    const id = shownPackId;
+    const data = await (await fetch(`/api/jobs/${encodeURIComponent(id)}`)).json();
+    if (id !== shownPackId) return;
+    landed.forEach((c) => {
+      c.clip.youtube_id = data.result.packaging.find((p) => p.id === c.dataset.clip).youtube_id;
+      c.querySelector('[data-uploaded]').checked = true;
+    });
+  }
+  cards.forEach((c) => showPublish(c, mine.find((u) => u.clip_id === c.dataset.clip) || null));
+}
+
 function renderPack(result) {
   const packs = result.packaging || [];
   const jobId = result.job_id || '';
   if (!packs.length) {
-    packList.innerHTML = '<p class="hint">No packaging in last result.</p>';
+    packList.innerHTML = '<p class="hint">This job has no clips.</p>';
     return;
   }
   const outPath = result.job_dir ? `${result.job_dir}\\output`.replace(/\//g, '\\') : '';
@@ -417,129 +1246,379 @@ function renderPack(result) {
     const top = document.createElement('div');
     top.className = 'hint';
     top.style.marginBottom = '12px';
-    top.innerHTML = `Output: <code style="color:var(--ok);word-break:break-all">${escapeHtml(outPath)}</code>`;
+    top.innerHTML = `<strong>${escapeHtml(jobId)}</strong><br>Output: <code style="color:var(--ok);word-break:break-all">${escapeHtml(outPath)}</code>`;
     packList.appendChild(top);
+  }
+  if (account.ready && packs.filter((p) => !p.youtube_id && !p.uploaded).length > 1) {
+    const all = smallButton('Upload all as private drafts', async () => {
+      const todo = [...packList.querySelectorAll('.pack')].filter((c) => !c.clip.youtube_id && !c.querySelector('[data-uploaded]').checked);
+      if (!todo.length || !confirm(`Upload ${todo.length} clip(s) to YouTube as private drafts?`)) return;
+      all.disabled = true;
+      for (const card of todo) await card.publish();
+      all.disabled = false;
+    });
+    all.style.marginBottom = '12px';
+    packList.appendChild(all);
   }
   packs.forEach((p) => {
     const div = document.createElement('div');
     div.className = 'pack';
     const descUrl = `/api/download/${encodeURIComponent(p.description_file)}${jobId ? `?job_id=${encodeURIComponent(jobId)}` : ''}`;
-    let range = `${p.start_s}s → ${p.end_s}s`;
-    if (Array.isArray(p.segments) && p.segments.length >= 2) {
-      range = p.segments.map((s, j) => {
-        const ords = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th'];
-        const label = ords[j] || String(j + 1);
-        const a = s.start || `${s.start_s}s`;
-        const b = s.end || `${s.end_s}s`;
-        return `${label} ${a}–${b}`;
-      }).join(' then ');
-    }
+    const segs = p.segments && p.segments.length ? p.segments : [p];
+    const range = segs.map((g) => `${fmtTime(g.start_s)}–${fmtTime(g.end_s)}`).join(' then ');
+    const snapped = segs.filter((g) => g.listed_end_s != null)
+      .map((g) => `Listed ${fmtTime(g.listed_end_s)} → kept to ${fmtTime(g.end_s)} (+${(g.end_s - g.listed_end_s).toFixed(1)}s)`);
+    const audioUrl = p.audio ? `/api/download/${encodeURIComponent(p.audio)}?job_id=${encodeURIComponent(jobId)}` : '';
+    div.dataset.clip = p.id;
     div.innerHTML = `
-      <h3>${p.id} · ${escapeHtml(p.surah)}</h3>
-      <div class="meta">${escapeHtml(range)} · title ${p.title_len} chars</div>
-      <div class="yt-title">${escapeHtml(p.youtube_title)}</div>
-      <pre>${escapeHtml(p.description)}</pre>
+      <h3>${escapeHtml(p.id)} · ${escapeHtml(p.surah)}</h3>
+      <div class="meta">${escapeHtml(range)}</div>
+      ${snapped.length ? `<div class="chip">${escapeHtml(snapped.join(' · '))}</div>` : ''}
+      <video controls preload="metadata" src="/api/media/${encodeURIComponent(jobId)}/clip/${encodeURIComponent(p.id)}"></video>
+      <label style="margin-top:10px">Title <span class="count" data-count="title"></span>
+        <input type="text" data-title value="${escapeHtml(p.youtube_title)}"></label>
+      <label>Description <span class="count" data-count="desc"></span>
+        <textarea data-desc>${escapeHtml(p.description)}</textarea></label>
       <div class="actions">
-        <button type="button" class="copy-btn" data-open-folder>Open output folder</button>
-        <a href="${descUrl}" download>Download description</a>
+        <button type="button" class="copy-btn go" data-save hidden>Save edits</button>
         <button type="button" class="copy-btn" data-copy="title">Copy title</button>
         <button type="button" class="copy-btn" data-copy="desc">Copy description</button>
+        <button type="button" class="copy-btn" data-open-folder>Open output folder</button>
+        <a href="${descUrl}" download>Download description</a>
+        ${audioUrl ? `<a href="${audioUrl}" download>Download MP3</a>` : ''}
       </div>
+      <div class="actions" style="margin-top:8px" data-publish></div>
+      <label class="check"><input type="checkbox" data-uploaded ${p.uploaded ? 'checked' : ''}> Uploaded to YouTube</label>
     `;
+    const titleEl = div.querySelector('[data-title]');
+    const descEl = div.querySelector('[data-desc]');
+    const saveBtn = div.querySelector('[data-save]');
+    const refresh = () => {
+      [['title', titleEl, 100, 90], ['desc', descEl, 5000, 4800]].forEach(([k, el, max, warn]) => {
+        const c = div.querySelector(`[data-count=${k}]`);
+        c.textContent = `${el.value.length}/${max}`;
+        c.className = `count${el.value.length > max ? ' over' : el.value.length >= warn ? ' warn' : ''}`;
+      });
+      saveBtn.hidden = titleEl.value === p.youtube_title && descEl.value === p.description;
+    };
+    // Returns false (after saying why) when the edits could not be saved.
+    const save = async () => {
+      if (saveBtn.hidden) return true;
+      const title = titleEl.value;
+      const description = descEl.value;
+      try {
+        await postJob(jobId, 'text', { clip_id: p.id, title, description });
+        p.youtube_title = title;
+        p.description = description;
+        refresh();
+        return true;
+      } catch (err) {
+        alert(`Could not save: ${err.message}`);
+        return false;
+      }
+    };
+    titleEl.oninput = refresh;
+    descEl.oninput = refresh;
+    saveBtn.onclick = save;
+    refresh();
+    div.publish = async () => {
+      if (!(await save())) return;
+      try {
+        await postJob(jobId, 'upload', { clip_id: p.id });
+        pollJobs();
+      } catch (err) {
+        alert(err.message);
+      }
+    };
+    div.clip = p;
+    showPublish(div, null);
+    div.querySelector('[data-uploaded]').onchange = async (e) => {
+      const box = e.currentTarget;
+      try {
+        await postJob(jobId, 'uploaded', { clip_id: p.id, uploaded: box.checked });
+        pollJobs();
+      } catch (err) {
+        box.checked = !box.checked;
+        alert(`Could not save: ${err.message}`);
+      }
+    };
     div.querySelector('[data-open-folder]').onclick = async () => {
       const q = jobId ? `?job_id=${encodeURIComponent(jobId)}` : '';
       const res = await fetch(`/api/open-output${q}`);
       const data = await res.json();
       if (!res.ok) alert(data.error || 'Could not open folder');
     };
-    div.querySelector('[data-copy=title]').onclick = () => navigator.clipboard.writeText(p.youtube_title);
-    div.querySelector('[data-copy=desc]').onclick = () => navigator.clipboard.writeText(p.description);
+    div.querySelector('[data-copy=title]').onclick = (e) => copyText(e.currentTarget, titleEl.value);
+    div.querySelector('[data-copy=desc]').onclick = (e) => copyText(e.currentTarget, descEl.value);
     packList.appendChild(div);
   });
 }
 
 document.getElementById('form').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const file = selectedVideo || videoInput.files[0];
-  const summary = document.getElementById('summary').value.trim();
-  if (!file) {
-    statusEl.textContent = 'Drop or select a video file.';
+  const summary = summaryEl.value.trim();
+  if (!source) {
+    statusEl.textContent = 'Choose a video first.';
     statusEl.className = 'err';
     return;
   }
-  if (!summary) {
+  if (!summary && !editor) {
     statusEl.textContent = 'Paste the prayer summary.';
     statusEl.className = 'err';
     return;
   }
 
-  statusEl.textContent = 'Submitting…';
-  statusEl.className = 'hint';
-
-  const fd = new FormData();
-  fd.append('video', file);
-  fd.append('summary', summary);
-  fd.append('clip_mode', clipMode());
-  fd.append('video_title', videoTitleValue());
-  fd.append('end_buffer_s', String(endBufferS()));
-
-  const res = await fetch('/api/process', { method: 'POST', body: fd });
-  const data = await res.json();
-  if (!res.ok) {
-    statusEl.textContent = data.error || 'Failed to start';
+  if (editor && checkEditor().length) {
+    statusEl.textContent = 'Fix the clip times first.';
     statusEl.className = 'err';
     return;
   }
 
-  const jobId = data.job_id;
-  const baseId = data.base_job_id || jobId;
-  const position = data.position || 1;
-  const copyNote = jobId !== baseId ? ` — saving as ${jobId}` : '';
-  if (position > 1) {
-    statusEl.textContent = `Queued (#${position})${copyNote} — you can submit another video.`;
+  const title = videoTitle.value;
+  const editorSent = editor;
+  const revSent = editor && editor.rev;
+  const sent = source;
+  const fields = {
+    summary,
+    clip_mode: clipMode(),
+    video_title: videoTitleValue(),
+    end_buffer_s: String(endBufferS()),
+    options: JSON.stringify(exportOptions()),
+    ...(editor ? { ...editor.meta, clips: JSON.stringify(clipPayload()) } : {}),
+  };
+  let url = '/api/process';
+  let request;
+  if (sent.kind === 'file') {
+    const fd = new FormData();
+    fd.append('video', sent.file);
+    Object.entries(fields).forEach(([k, v]) => fd.append(k, v));
+    request = { method: 'POST', body: fd };
   } else {
-    statusEl.textContent = `Encoding…${copyNote}`;
+    if (sent.kind === 'recut') url = `/api/jobs/${encodeURIComponent(sent.jobId)}/recut`;
+    if (sent.kind === 'local') fields.local_path = sent.path;
+    if (sent.kind === 'youtube') fields.youtube_url = sent.url;
+    request = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fields) };
   }
-  statusEl.className = 'hint';
-  logEl.textContent = '';
 
-  if (activePolls.has(jobId)) return;
-  const poll = setInterval(async () => {
-    const st = await (await fetch(`/api/status?job_id=${encodeURIComponent(jobId)}`)).json();
-    if (st.job_id === jobId || st.jobs?.[jobId]) {
-      const j = st.jobs?.[jobId] || st;
-      logEl.textContent = j.log || st.log || '';
-      logEl.scrollTop = logEl.scrollHeight;
-      if (j.status === 'queued') {
-        const pos = (st.queue?.indexOf(jobId) ?? -1) + 1 + (st.current ? 1 : 0);
-        statusEl.textContent = pos > 1 ? `Queued (#${pos}) — ${st.queue?.length || 0} waiting.` : 'Starting…';
-        statusEl.className = 'hint';
-        return;
-      }
-      if (j.status === 'running' || st.status === 'running') {
-        const copyNote = jobId !== baseId ? ` — ${jobId}` : '';
-        statusEl.textContent = `Encoding…${copyNote}`;
-        statusEl.className = 'hint';
-        return;
-      }
-      clearInterval(poll);
-      activePolls.delete(jobId);
-      if (j.error || st.error) {
-        statusEl.textContent = j.error || st.error;
-        statusEl.className = 'err';
-        return;
-      }
-      const result = j.result || st.result;
-      if (result && result.parse) showPreview(result.parse);
-      statusEl.textContent = 'Done — open Titles & publish.';
-      statusEl.className = 'ok';
-      lastPackaging = result;
-      renderPack(result);
-      showTab('pack');
+  statusEl.textContent = 'Submitting…';
+  statusEl.className = 'hint';
+  btn.disabled = true;
+  try {
+    const res = await fetch(url, request);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed to start');
+    // Clear for the next video, unless the next one was already being entered during the upload.
+    if (source === sent && editor === editorSent
+        && (!editor || editor.rev === revSent)
+        && summaryEl.value.trim() === summary && videoTitle.value === title) {
+      resetForm();
     }
-  }, 800);
-  activePolls.set(jobId, poll);
+    statusEl.textContent = `Added “${data.job_id}” — ready for the next video.`;
+    statusEl.className = 'ok';
+    watched.add(data.job_id);
+    pollJobs();
+  } catch (err) {
+    statusEl.textContent = err.message || String(err);
+    statusEl.className = 'err';
+  } finally {
+    btn.disabled = false;
+  }
 });
+
+/* ---- Jobs: one poller for all of them, so each keeps its own status, log and result ---- */
+const jobList = document.getElementById('job_list');
+const toasts = document.getElementById('toasts');
+const watched = new Set(); // unfinished jobs to announce when they end
+let jobs = [];
+let shownLogId = null;
+let shownPackId = null;
+let pollTimer = null;
+let polling = false;
+let uploading = false;
+
+async function openPack(jobId) {
+  shownPackId = jobId;
+  packList.innerHTML = '<p class="hint">Loading…</p>';
+  try {
+    await refreshAccount();
+    const data = await (await fetch(`/api/jobs/${encodeURIComponent(jobId)}`)).json();
+    if (shownPackId === jobId) renderPack(data.result || {});
+  } catch (_) {
+    if (shownPackId === jobId) {
+      packList.innerHTML = '<p class="hint">Could not load this job. Is the server running?</p>';
+      shownPackId = null;
+    }
+  }
+}
+
+function viewClips(jobId) {
+  openPack(jobId);
+  showTab('pack');
+}
+
+function smallButton(label, onClick) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'copy-btn';
+  b.textContent = label;
+  b.onclick = onClick;
+  return b;
+}
+
+function toast(jobId, job) {
+  const div = document.createElement('div');
+  const ok = job.status === 'done';
+  div.className = ok ? 'toast' : 'toast err';
+  const msg = document.createElement('div');
+  msg.textContent = ok ? `✓ “${jobId}” finished` : `“${jobId}” failed: ${job.error}`;
+  const actions = document.createElement('div');
+  actions.className = 'actions';
+  if (ok) {
+    actions.appendChild(smallButton('View clips', () => { viewClips(jobId); div.remove(); }));
+  }
+  actions.appendChild(smallButton('Dismiss', () => div.remove()));
+  div.append(msg, actions);
+  toasts.appendChild(div);
+  if (ok) setTimeout(() => div.remove(), 10000);
+}
+
+const STAGES = [['ingest', 'Ingest'], ['parse', 'Parse'], ['snap', 'Find ends'], ['encode', 'Encode'], ['ready', 'Ready']];
+
+function fmtDuration(s) {
+  return s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`;
+}
+
+function progressView(job) {
+  const p = job.progress || { stage: 'ingest' };
+  const box = document.createElement('div');
+  const at = STAGES.findIndex(([key]) => key === p.stage);
+  const steps = document.createElement('div');
+  steps.className = 'steps';
+  STAGES.forEach(([, label], i) => {
+    const el = document.createElement('span');
+    el.className = i < at ? 'past' : i === at ? 'now' : '';
+    el.textContent = i < at ? `✓ ${label}` : label;
+    steps.appendChild(el);
+  });
+  const bar = document.createElement('div');
+  bar.className = 'bar';
+  const fill = document.createElement('div');
+  fill.style.width = `${p.percent || 0}%`;
+  bar.appendChild(fill);
+  const info = document.createElement('div');
+  info.className = 'job-status';
+  const bits = [];
+  if (p.stage === 'encode') {
+    bits.push(`${p.percent}%`, `${p.clips_done} of ${p.clips_total} done`);
+    if (p.eta_s != null) bits.push(`~${fmtDuration(p.eta_s)} left`);
+    bits.push(p.encoder === 'nvenc' ? 'NVENC GPU' : 'CPU');
+  }
+  if (p.download != null) bits.push(`Downloading ${p.download}%`);
+  bits.push(`${fmtDuration(job.elapsed_s || 0)} elapsed`);
+  info.textContent = bits.join(' · ');
+  box.append(steps, bar, info);
+  return box;
+}
+
+function renderJobs() {
+  // Rebuild only on a real change, so buttons are not replaced under the cursor.
+  const key = JSON.stringify([jobs.map(({ progress, elapsed_s, ...rest }) => rest), shownLogId]);
+  if (jobList.dataset.key !== key) {
+    jobList.dataset.key = key;
+    jobList.innerHTML = jobs.length ? '' : '<p class="hint">No jobs yet.</p>';
+    jobs.forEach((j) => {
+      const id = j.job_id;
+      const row = document.createElement('div');
+      row.className = 'job';
+      row.dataset.job = id;
+      const name = document.createElement('div');
+      name.className = 'job-name';
+      name.textContent = id;
+      const status = document.createElement('div');
+      status.className = 'job-status';
+      if (j.status === 'done') {
+        const count = `${j.clip_count} clip${j.clip_count === 1 ? '' : 's'}`;
+        status.textContent = `Done · ${count} · ${j.uploaded_count} of ${j.clip_count} uploaded · ${new Date(j.updated * 1000).toLocaleDateString()}`;
+        if (j.uploaded_count === j.clip_count) status.classList.add('ok');
+      } else if (j.status === 'error') {
+        status.textContent = `Error: ${j.error}`;
+        status.classList.add('err');
+      } else if (j.status === 'queued') status.textContent = `Queued #${j.position}`;
+      else status.dataset.progress = '1';
+      const actions = document.createElement('div');
+      actions.className = 'actions';
+      if (j.status === 'done') actions.appendChild(smallButton('View clips', () => viewClips(id)));
+      if (j.has_source && j.status !== 'running' && j.status !== 'queued') {
+        actions.appendChild(smallButton('Re-cut', () => loadRecut(id)));
+      }
+      actions.appendChild(smallButton(shownLogId === id ? 'Hide log' : 'Log', () => {
+        shownLogId = shownLogId === id ? null : id;
+        renderJobs();
+      }));
+      row.append(name, status, actions);
+      if (shownLogId === id) {
+        const log = document.createElement('div');
+        log.id = 'log';
+        row.appendChild(log);
+      }
+      jobList.appendChild(row);
+    });
+  }
+  jobs.filter((j) => j.status === 'running').forEach((j) => {
+    const row = [...jobList.children].find((el) => el.dataset.job === j.job_id);
+    row.querySelector('[data-progress]').replaceChildren(progressView(j));
+  });
+  if (shownLogId) refreshLog(shownLogId);
+}
+
+async function refreshLog(jobId) {
+  try {
+    const data = await (await fetch(`/api/jobs/${encodeURIComponent(jobId)}`)).json();
+    const el = document.getElementById('log');
+    const text = data.log || 'No log was saved for this job.';
+    if (shownLogId !== jobId || !el || el.textContent === text) return;
+    el.textContent = text;
+    el.scrollTop = el.scrollHeight;
+  } catch (_) { /* retried on the next refresh */ }
+}
+
+async function pollJobs() {
+  clearTimeout(pollTimer);
+  if (polling) { pollTimer = setTimeout(pollJobs, 200); return; }
+  polling = true;
+  const expected = [...watched]; // not jobs submitted while this request is in flight
+  try {
+    const state = await (await fetch('/api/jobs')).json();
+    jobs = state.jobs;
+    uploading = state.uploads.some((u) => u.status === 'queued' || u.status === 'uploading');
+    refreshPublish(state.uploads).catch(() => {});
+    jobs.forEach((j) => {
+      if (j.status === 'queued' || j.status === 'running') watched.add(j.job_id);
+      else if (watched.delete(j.job_id)) toast(j.job_id, j);
+    });
+    // Waiting jobs live in the server's memory; a restart drops them.
+    expected.filter((id) => watched.has(id) && !jobs.some((j) => j.job_id === id)).forEach((id) => {
+      watched.delete(id);
+      toast(id, { status: 'error', error: 'the server restarted before it finished. Submit it again.' });
+    });
+    renderJobs();
+  } catch (_) {
+    // Server unreachable: keep the last known list and retry below.
+  } finally {
+    polling = false;
+  }
+  if (watched.size || uploading) {
+    clearTimeout(pollTimer);
+    pollTimer = setTimeout(pollJobs, 800);
+  }
+}
+
+try {
+  setExportOptions(JSON.parse(localStorage.getItem('quranClipsOptions')) || {});
+} catch (_) { /* keep the defaults */ }
+modeChanged();
+refreshAccount();
+pollJobs(); // picks up jobs already on the server after a page refresh
 </script>
 </body>
 </html>

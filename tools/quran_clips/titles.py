@@ -4,6 +4,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from . import presets
+
 
 def parse_timestamp(value: str | float | int) -> float:
     """Parse 'M:SS', 'H:MM:SS', or seconds to float seconds."""
@@ -30,19 +32,6 @@ _SHEIKH_LED = re.compile(
 )
 _SHEIKH_ANY = re.compile(r"\b(" + _SHEIKH_NAME + r")")
 
-# Short filename forms → canonical channel reciter name
-_RECITER_ALIASES: dict[str, str] = {
-    "shamsaan": "Sheikh Waleed Al Shamsaan",
-    "shamasan": "Sheikh Waleed Al Shamsaan",
-    "sheikh shamsaan": "Sheikh Waleed Al Shamsaan",
-    "sheikh shamasan": "Sheikh Waleed Al Shamsaan",
-    "waleed al shamsaan": "Sheikh Waleed Al Shamsaan",
-    "waleed al shamasan": "Sheikh Waleed Al Shamsaan",
-    "sheikh waleed al shamsaan": "Sheikh Waleed Al Shamsaan",
-    "sheikh waleed al shamasan": "Sheikh Waleed Al Shamsaan",
-}
-
-
 def format_reciter(name: str) -> str:
     """Display form: 'Sheikh Waleed Al Shamsaan' (Al- → Al )."""
     s = re.sub(r"[*]+", "", name or "")
@@ -50,11 +39,9 @@ def format_reciter(name: str) -> str:
     s = re.sub(r"\s+", " ", s).strip().rstrip(".,;:")
     if not s:
         return ""
-    alias_key = re.sub(r"^(?:sheikh|shaikh|shaykh|imam)\s+", "", s, flags=re.I).strip().lower()
-    if alias_key in _RECITER_ALIASES:
-        return _RECITER_ALIASES[alias_key]
-    if s.lower() in _RECITER_ALIASES:
-        return _RECITER_ALIASES[s.lower()]
+    known = presets.load_index().get(presets.reciter_key(s))
+    if known:
+        return known
     s = re.sub(r"\b(Al|An|Ar|As|Ad|Ash|Adh|At|Az)-", r"\1 ", s, flags=re.I)
     s = re.sub(r"\bShamasan\b", "Shamsaan", s, flags=re.I)
     if not re.match(r"^(sheikh|shaikh|shaykh|imam)\b", s, re.I):
@@ -260,10 +247,11 @@ def merge_source_meta(
 
     place = title_m["place"] or paste_m["place"]
     llm_place = str(llm.get("place") or "").strip()
-    if not place and llm_place:
+    # Like the date: only believe the parser about a place that is in the sources.
+    if not place and llm_place and llm_place.lower() in f"{video_title} {summary}".lower():
         place = extract_place(llm_place) or llm_place
     if not place:
-        place = "Makkah"
+        place = presets.load()["default_place"]
 
     sheikh = ""
     for cand in (paste_m["sheikh"], title_m["sheikh"], str(llm.get("sheikh") or "")):
@@ -393,7 +381,9 @@ def build_description(
     date: str,
     prayer: str,
     notes: str = "",
+    template: dict[str, Any] | None = None,
 ) -> str:
+    template = template or presets.load()
     reciter = format_reciter(sheikh)
     if not is_real_reciter(reciter):
         reciter = ""
@@ -402,64 +392,64 @@ def build_description(
     date_line = f" on {date.strip()}" if date.strip() else ""
     notes = notes.strip()
 
-    where = (
-        f"the Grand Mosque (Masjid al-Haram) in {place}"
-        if "makkah" in place.lower() or "mecca" in place.lower()
-        else place
-    )
-    intro = f"This clip is from the {prayer} at {where}{date_line}."
-
-    body = [youtube_title, "", intro]
-    if reciter:
-        body.extend(["", f"Led by {reciter}."])
-    body.extend(
-        [
-            "",
-            f"Recitation: {surah_label}.",
-            "",
-            "This clip contains only the Qur’an recitation — Adhan and Taslim are not included.",
-        ]
-    )
-    if notes:
-        body.extend(["", notes])
-    source = f"Source: {prayer} — {place}{date_line}"
-    if reciter:
-        source += f", led by {reciter}"
-    source += "."
-    body.extend(
-        [
-            "",
-            source,
-            "",
-            "May Allah accept from us and you.",
-            "",
-            _hashtags(surah_label, prayer, place, reciter),
-        ]
-    )
-    return "\n".join(body)
+    values = {
+        "title": youtube_title,
+        "surah": surah_label,
+        "reciter": reciter,
+        "prayer": prayer,
+        "place": place,
+        "date": date.strip(),
+        "notes": notes,
+        "where": (
+            f"the Grand Mosque (Masjid al-Haram) in {place}"
+            if "makkah" in place.lower() or "mecca" in place.lower()
+            else place
+        ),
+        "on_date": date_line,
+        "led_by": f", led by {reciter}" if reciter else "",
+        "hashtags": _hashtags(template["hashtags"], surah_label, prayer, place, reciter),
+    }
+    return presets.fill(template["description"], values)
 
 
-def _hashtags(surah_label: str, prayer: str, place: str, reciter: str = "") -> str:
-    tags = ["#Quran"]
+def sample_text(template: dict[str, Any]) -> dict[str, str]:
+    """What the templates in Settings would produce for a typical clip."""
+    meta = {
+        "sheikh": template["reciters"][0]["name"] if template["reciters"] else "",
+        "place": template["default_place"],
+        "date": "April 6, 2026",
+        "prayer": "Fajr",
+    }
+    title = build_youtube_title("Surah Al-Fatiha & Al-Baqarah", **meta)
+    return {
+        "title": title,
+        "description": build_description(
+            youtube_title=title, surah_label="Surah Al-Fatiha & Al-Baqarah", template=template, **meta
+        ),
+    }
+
+
+def _hashtags(template: str, surah_label: str, prayer: str, place: str, reciter: str = "") -> str:
+    def tag(text: str) -> str:
+        return re.sub(r"[^A-Za-z0-9]+", "", text)
+
+    surahs = []
     for part in re.split(r"[&,/+]| and ", surah_label, flags=re.I):
-        clean = re.sub(r"[^A-Za-z0-9]+", "", part.strip())
+        clean = tag(part.strip())
         if clean and clean.lower() not in ("surah", "surat"):
-            if not clean.lower().startswith("surah"):
-                tags.append(f"#Surah{clean}" if not clean.startswith("Al") else f"#{clean}")
-            else:
-                tags.append(f"#{clean}")
-    prayer_tag = re.sub(r"[^A-Za-z0-9]+", "", prayer)
-    if prayer_tag:
-        tags.append(f"#{prayer_tag}")
-    if "makkah" in place.lower() or "haram" in place.lower():
-        tags.extend(["#Makkah", "#MasjidAlHaram"])
-    reciter_tag = re.sub(r"[^A-Za-z0-9]+", "", reciter or "")
-    if reciter_tag and reciter_tag.lower() not in {"sheikh", "imam"}:
-        tags.append(f"#{reciter_tag}")
-    tags.append("#IslamicReminder")
+            plain = clean.lower().startswith("surah") or clean.startswith("Al")
+            surahs.append(f"#{clean}" if plain else f"#Surah{clean}")
+    in_makkah = "makkah" in place.lower() or "haram" in place.lower()
+    reciter_tag = tag(reciter)
+    values = {
+        "surah": " ".join(surahs),
+        "prayer": f"#{tag(prayer)}" if tag(prayer) else "",
+        "place": "#Makkah #MasjidAlHaram" if in_makkah else "",
+        "reciter": f"#{reciter_tag}" if reciter_tag and reciter_tag.lower() not in {"sheikh", "imam"} else "",
+    }
     seen: set[str] = set()
     out: list[str] = []
-    for t in tags:
+    for t in presets.fill_line(template, values).split():
         if t.lower() not in seen:
             seen.add(t.lower())
             out.append(t)

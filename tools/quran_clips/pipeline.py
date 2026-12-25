@@ -1,22 +1,31 @@
-"""Download (optional) + cut Quran clips + write YouTube packaging files."""
+"""Cut Quran clips + write YouTube packaging files."""
 from __future__ import annotations
 
 import json
 import re
-import shutil
-import subprocess
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Callable
 
 from clip_factory.common import JOBS_DIR, JobConfig, JobPaths, slugify
-from clip_factory.export_clips import export_clip, export_stitched_segments, probe_duration
+from clip_factory.export_clips import (
+    export_clip,
+    export_mp3,
+    export_stitched_segments,
+    probe_audio_and_rate,
+    probe_duration,
+)
 
+from suite.web import link_or_copy, safe_filename
+
+from . import history
 from .audio_end import apply_next_sound_ends
 from .titles import DEFAULT_END_BUFFER_S, normalize_clip
 
 LogFn = Callable[[str], None]
+ProgressFn = Callable[[dict[str, Any]], None]
 
 
 class QuranJobError(Exception):
@@ -24,9 +33,7 @@ class QuranJobError(Exception):
 
 
 def _safe_filename(title: str, max_len: int = 120) -> str:
-    s = re.sub(r'[<>:"/\\|?*]+', "", title)
-    s = re.sub(r"\s+", " ", s).strip(" .")
-    return (s[:max_len] or "quran-clip").rstrip()
+    return safe_filename(title, max_len, "quran-clip")
 
 
 def job_id_from_video_title(video_title: str, *, video_filename: str = "") -> str:
@@ -64,43 +71,23 @@ def allocate_job_id(base: str, *, taken: set[str] | None = None) -> str:
     raise QuranJobError(f"Too many copies of work/clip-jobs/{base}")
 
 
-def download_youtube(url: str, dest: Path, log: LogFn | None = None) -> Path:
-    """Download a YouTube video with yt-dlp into dest (mp4)."""
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    out_tmpl = str(dest.with_suffix("")) + ".%(ext)s"
-    cmd = [
-        "yt-dlp",
-        "--no-update",
-        "--extractor-args",
-        "youtube:player_client=android,tv",
-        "-f",
-        "bv*+ba/b",
-        "--merge-output-format",
-        "mp4",
-        "-o",
-        out_tmpl,
-        url,
-    ]
-    if log:
-        log(f"Downloading: {url}\n")
-    r = subprocess.run(cmd, capture_output=True, text=True)
-    if r.returncode != 0:
-        raise QuranJobError(
-            "yt-dlp failed. Install/update yt-dlp and retry.\n"
-            + (r.stderr or r.stdout or "")[:800]
-        )
-    # Prefer exact dest if created; else find newest mp4 in parent
-    if dest.exists():
-        return dest
-    candidates = sorted(dest.parent.glob(dest.stem + ".*"), key=lambda p: p.stat().st_mtime, reverse=True)
-    for p in candidates:
-        if p.suffix.lower() in {".mp4", ".mkv", ".webm", ".mov"}:
-            if p != dest:
-                if dest.exists():
-                    dest.unlink()
-                p.rename(dest)
-            return dest
-    raise QuranJobError("Download finished but no video file was found")
+FADE_S = 0.3
+DEFAULT_OPTIONS: dict[str, Any] = {"edge_fade": True, "join": "fade", "aspect": "source", "mp3": False}
+_CHOICES = {"join": ("fade", "crossfade", "cut"), "aspect": ("source", "9:16", "16:9")}
+_PROFILES = {"source": "source", "9:16": "shorts", "16:9": "horizontal"}
+
+
+def clean_options(value: Any) -> dict[str, Any]:
+    """Export options, with the default for anything missing or unknown."""
+    given = value if isinstance(value, dict) else {}
+    out = dict(DEFAULT_OPTIONS)
+    for key, default in DEFAULT_OPTIONS.items():
+        if key in _CHOICES:
+            if given.get(key) in _CHOICES[key]:
+                out[key] = given[key]
+        elif key in given:
+            out[key] = bool(given[key])
+    return out
 
 
 def preview_packaging(
@@ -114,20 +101,28 @@ def run_quran_job(
     *,
     clips_raw: list[dict[str, Any]],
     meta: dict[str, str],
-    youtube_url: str | None = None,
     video_path: Path | None = None,
     video_title: str = "",
     job_id: str | None = None,
     end_buffer_s: float = DEFAULT_END_BUFFER_S,
+    summary: str = "",
+    options: dict[str, Any] | None = None,
     log: LogFn | None = None,
+    progress: ProgressFn | None = None,
 ) -> dict[str, Any]:
     def _log(msg: str) -> None:
         if log:
             log(msg)
 
+    def _progress(**state: Any) -> None:
+        if progress:
+            progress(state)
+
     if not clips_raw:
         raise QuranJobError("Add at least one clip (Surah + start/end)")
 
+    options = clean_options(options)
+    fade_s = FADE_S if options["edge_fade"] else 0.0
     clips = preview_packaging(clips_raw, meta)
     title_for_id = (video_title or "").strip()
     if not title_for_id and video_path:
@@ -139,7 +134,7 @@ def run_quran_job(
     job = JobPaths.create(jid)
     config = JobConfig(
         mode="clips",
-        profile="source",
+        profile=_PROFILES[options["aspect"]],
         burn_captions=False,
         keep_original_audio=True,
         add_voice=False,
@@ -148,28 +143,38 @@ def run_quran_job(
         encode_quality="highest",
     )
     job.save_config(config)
+    # Listed times, before the next-sound snap, so a re-cut does not extend the ends twice.
+    history.save_request(
+        job.root,
+        {
+            "clips": history.compact_clips(
+                [{**c, "notes": raw.get("notes")} for c, raw in zip(clips, clips_raw)]
+            ),
+            "meta": meta,
+            "end_buffer_s": end_buffer_s,
+            "summary": summary,
+            "options": options,
+            "video_title": (video_title or "").strip(),
+        },
+    )
 
     title_for_file = (video_title or "").strip()
     if not title_for_file and video_path:
         title_for_file = video_path.stem
     input_name = _safe_filename(title_for_file) if title_for_file else "source"
     src_dest = job.input_dir / f"{input_name}.mp4"
-    if youtube_url and youtube_url.strip():
-        download_youtube(youtube_url.strip(), src_dest, log=_log)
-    elif video_path and video_path.exists():
+    if video_path and video_path.exists():
         _log(f"Using local video: {video_path.name}\n")
         _log(f"Saving to input: {src_dest.name}\n")
-        if src_dest.exists():
-            src_dest.unlink()
-        try:
-            src_dest.hardlink_to(video_path.resolve())
-        except OSError:
-            shutil.copy2(video_path, src_dest)
+        link_or_copy(video_path, src_dest)
     else:
-        raise QuranJobError("Provide a YouTube URL or a local video file")
+        raise QuranJobError("The video file was not found")
 
     duration = probe_duration(src_dest)
+    has_audio, _ = probe_audio_and_rate(src_dest)
     _log(f"Video duration: {duration:.1f}s\n")
+    if not has_audio:
+        _log("This video has no audio track\n")
 
     def _segments(c: dict[str, Any]) -> list[dict[str, Any]]:
         segs = c.get("segments")
@@ -187,6 +192,7 @@ def run_quran_job(
 
     pad = max(0.0, float(end_buffer_s or 0))
     if pad > 0:
+        _progress(stage="snap")
         clips = apply_next_sound_ends(
             clips,
             src_dest,
@@ -209,9 +215,43 @@ def run_quran_job(
         with log_lock:
             _log(msg)
 
+    # Clips with the same label get the same title; keep them from overwriting each other.
+    fnames: list[str] = []
+    for c in clips:
+        stem = _safe_filename(c["youtube_title"])
+        name, n = f"{stem}.mp4", 2
+        while name.lower() in {f.lower() for f in fnames}:
+            name, n = f"{stem} ({n}).mp4", n + 1
+        fnames.append(name)
+
+    lengths = [sum(float(s["end_s"]) - float(s["start_s"]) for s in _segments(c)) for c in clips]
+    encoded = [0.0] * len(clips)
+    finished: set[int] = set()
+    encode_started = time.monotonic()
+
+    def _encode_progress(i: int, seconds: float, encoder: str) -> None:
+        with log_lock:
+            encoded[i - 1] = min(seconds, lengths[i - 1])
+            frac = sum(encoded) / sum(lengths)
+            elapsed = time.monotonic() - encode_started
+            _progress(
+                stage="encode",
+                percent=round(frac * 100),
+                clips_done=len(finished),
+                clips_total=len(clips),
+                encoder=encoder,
+                eta_s=round(elapsed * (1 - frac) / frac) if frac > 0.02 else None,
+            )
+
     def _export_one(i: int, c: dict[str, Any]) -> tuple[int, dict[str, Any], str]:
         cid = f"{i:02d}"
-        fname = _safe_filename(c["youtube_title"]) + ".mp4"
+        fname = fnames[i - 1]
+        encoder_used = ["cpu"]
+
+        def on_progress(seconds: float, encoder: str) -> None:
+            encoder_used[0] = encoder
+            _encode_progress(i, seconds, encoder)
+
         out = job.output_dir / fname
         segs = _segments(c)
         if len(segs) == 1:
@@ -224,6 +264,8 @@ def run_quran_job(
                 config,
                 transcript=None,
                 title=c["surah"],
+                fade_s=fade_s,
+                on_progress=on_progress,
             )
         else:
             seg_ranges = [(float(seg["start_s"]), float(seg["end_s"])) for seg in segs]
@@ -236,7 +278,17 @@ def run_quran_job(
                 seg_ranges,
                 config,
                 title=c["surah"],
+                fade_s=fade_s,
+                join=options["join"],
+                on_progress=on_progress,
             )
+        finished.add(i)
+        _encode_progress(i, lengths[i - 1], encoder_used[0])
+        audio_name = None
+        if options["mp3"] and has_audio:
+            audio_name = f"{Path(fname).stem}.mp3"
+            export_mp3(out, job.output_dir / audio_name)
+            _log_locked(f"MP3 {cid}: {audio_name}\n")
         desc_path = job.output_dir / f"{cid}-{slugify(c['surah'])}.description.txt"
         desc_path.write_text(c["description"], encoding="utf-8")
         title_path = job.output_dir / f"{cid}-{slugify(c['surah'])}.title.txt"
@@ -251,6 +303,8 @@ def run_quran_job(
             "title_len": c["title_len"],
             "description": c["description"],
             "video": fname,
+            "audio": audio_name,
+            "listed_end_s": c.get("listed_end_s"),
             "description_file": desc_path.name,
             "title_file": title_path.name,
         }
