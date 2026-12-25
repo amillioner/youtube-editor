@@ -19,7 +19,7 @@ Gemini does **not** watch the video pixels. Viral selection is **transcript-only
 
 ## Quick start
 
-From repo root (with venv active):
+Double-click **`start.bat`** in the repo root to start all three tools, then switch with the bar at the top. Or, from the repo root:
 
 ```powershell
 # Web UI
@@ -49,6 +49,13 @@ venv\Scripts\python tools/run_pipeline.py --video ep.mp4 --captions ep.srt --mod
 Default voice when AI voice is on: **Liam** (`TX3LPaxmHKxFdv7VOQHJ`) — ElevenLabs premade, energetic social-media tone.
 
 Scenes mode does **not** need `GEMINI_API_KEY`.
+
+## The page
+
+- **Video**: drop a file, or **pick from a folder** to read it in place with no upload
+- **Queue**: add the next video while one is running. **Jobs** keeps finished ones across restarts, with the log and **Open folder**
+- **Clips** tab: plays each clip, with its title, caption and Gemini's reason, ready to copy
+- Scene detection numbers sit under **Advanced detection settings**; sound, AI voice and crop under **More options**
 
 ## Output
 

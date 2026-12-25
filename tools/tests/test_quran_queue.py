@@ -17,6 +17,14 @@ with mock.patch.object(sys, "argv", ["server.py"]):
     from quran_clips import history, publish, server, youtube
 
 import yt_upload
+from quran_clips import presets
+
+
+def setUpModule():
+    # The user's own settings must not change what these tests see.
+    p = mock.patch.object(presets, "PATH", Path("no-such-folder/presets.json"))
+    p.start()
+    unittest.addModuleCleanup(p.stop)
 
 PARSED = {
     "meta": {"prayer": "Isha", "sheikh": "S", "place": "Makkah", "date": "1"},

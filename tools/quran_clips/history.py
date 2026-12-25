@@ -3,16 +3,15 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import threading
 from pathlib import Path
 from typing import Any
 
 from clip_factory.common import JOBS_DIR
+from suite.web import VIDEO_SUFFIXES, write_json
 
 from .titles import format_clock
 
-VIDEO_SUFFIXES = {".mp4", ".mov", ".mkv", ".webm", ".m4v"}
 PACKAGING = "packaging.json"
 REQUEST = "request.json"
 LOG = "job.log"
@@ -37,12 +36,6 @@ def _read_json(path: Path) -> dict[str, Any]:
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
-
-
-def _write_json(path: Path, data: dict[str, Any]) -> None:
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)
 
 
 def source_video(root: Path) -> Path | None:
@@ -124,7 +117,7 @@ def compact_clips(clips: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def save_request(root: Path, request: dict[str, Any]) -> None:
-    _write_json(root / REQUEST, request)
+    write_json(root / REQUEST, request)
 
 
 def editable(job_id: str) -> dict[str, Any] | None:
@@ -166,7 +159,7 @@ def update_clip(job_id: str, clip_id: str, **changes: Any) -> bool:
         for item in data.get("clips") or []:
             if item.get("id") == clip_id:
                 item.update(changes)
-                _write_json(root / PACKAGING, data)
+                write_json(root / PACKAGING, data)
                 return True
     return False
 

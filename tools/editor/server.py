@@ -19,13 +19,15 @@ import subprocess
 import sys
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 EDITOR_DIR = Path(__file__).resolve().parent
 PROJECT = ROOT / (sys.argv[1] if len(sys.argv) > 1 else "video-1")
-PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 8765
+sys.path.insert(0, str(ROOT / "tools"))
+from suite.web import TOOLS, LocalHandler, serve  # noqa: E402
+
+PORT = int(sys.argv[2]) if len(sys.argv) > 2 else TOOLS["editor"][1]
 
 CUTS = PROJECT / "work" / "analysis" / "cuts.json"
 MEDIA = {
@@ -49,17 +51,8 @@ def run_render(style: str) -> None:
     render_state.update(running=False, ok=proc.returncode == 0)
 
 
-class Handler(BaseHTTPRequestHandler):
-    def log_message(self, *args):  # quiet
-        pass
-
-    def send_json(self, obj, code=200):
-        body = json.dumps(obj).encode("utf-8")
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+class Handler(LocalHandler):
+    tool = "editor"
 
     def send_file_ranged(self, path: Path, ctype: str):
         if not path.exists():
@@ -94,13 +87,14 @@ class Handler(BaseHTTPRequestHandler):
                 remaining -= len(chunk)
 
     def do_GET(self):
+        path = self.path.partition("?")[0]
+        if path.startswith("/api/") and not self._from_this_page():
+            self.send_json({"error": "forbidden"}, 403)
+            return
+        if self.send_shared(path):
+            return
         if self.path in ("/", "/index.html"):
-            body = (EDITOR_DIR / "index.html").read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            self.send_page(EDITOR_DIR / "index.html")
         elif self.path == "/api/data":
             self.send_json({
                 "cuts": json.loads(CUTS.read_text(encoding="utf-8")),
@@ -114,6 +108,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"error": "not found"}, 404)
 
     def do_POST(self):
+        if not self._from_this_page():
+            self.close_connection = True
+            self.send_json({"error": "forbidden"}, 403)
+            return
         length = int(self.headers.get("Content-Length", 0))
         body = json.loads(self.rfile.read(length) or b"{}")
         if self.path == "/api/save":
@@ -146,4 +144,4 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     print(f"Cut editor for {PROJECT.name}  ->  http://localhost:{PORT}")
-    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+    serve(Handler, PORT)

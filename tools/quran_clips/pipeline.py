@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -19,6 +18,8 @@ from clip_factory.export_clips import (
     probe_duration,
 )
 
+from suite.web import link_or_copy, safe_filename
+
 from . import history
 from .audio_end import apply_next_sound_ends
 from .titles import DEFAULT_END_BUFFER_S, normalize_clip
@@ -32,9 +33,7 @@ class QuranJobError(Exception):
 
 
 def _safe_filename(title: str, max_len: int = 120) -> str:
-    s = re.sub(r'[<>:"/\\|?*]+', "", title)
-    s = re.sub(r"\s+", " ", s).strip(" .")
-    return (s[:max_len] or "quran-clip").rstrip()
+    return safe_filename(title, max_len, "quran-clip")
 
 
 def job_id_from_video_title(video_title: str, *, video_filename: str = "") -> str:
@@ -167,12 +166,7 @@ def run_quran_job(
     if video_path and video_path.exists():
         _log(f"Using local video: {video_path.name}\n")
         _log(f"Saving to input: {src_dest.name}\n")
-        if src_dest.exists():
-            src_dest.unlink()
-        try:
-            src_dest.hardlink_to(video_path.resolve())
-        except OSError:
-            shutil.copy2(video_path, src_dest)
+        link_or_copy(video_path, src_dest)
     else:
         raise QuranJobError("The video file was not found")
 

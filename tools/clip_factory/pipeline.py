@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import json
-import shutil
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
+
+from suite.web import link_or_copy
 
 from .common import DEFAULT_ELEVENLABS_VOICE_ID, JobConfig, JobPaths
 from .detect_scenes import select_scene_clips, write_scenes_debug
@@ -25,6 +26,7 @@ def run_pipeline(
     *,
     job_id: str | None = None,
     dry_run: bool = False,
+    progress: Callable[[dict[str, Any]], None] = lambda state: None,
 ) -> dict[str, Any]:
     if not video_path.exists():
         raise PipelineError(f"Video not found: {video_path}")
@@ -35,15 +37,16 @@ def run_pipeline(
     job.save_config(config)
 
     vid_dest = job.input_dir / f"source{video_path.suffix.lower() or '.mp4'}"
-    shutil.copy2(video_path, vid_dest)
+    link_or_copy(video_path, vid_dest)
     cap_dest = job.input_dir / f"captions{captions_path.suffix.lower() or '.srt'}"
-    shutil.copy2(captions_path, cap_dest)
+    link_or_copy(captions_path, cap_dest)
 
     transcript = parse_caption_file(cap_dest)
     write_transcript(job.transcript_path, transcript)
 
     video_duration_s = probe_duration(job.video)
 
+    progress({"stage": "select"})
     if config.mode == "scenes":
         clips, scenes_debug = select_scene_clips(
             job.video,
@@ -79,9 +82,16 @@ def run_pipeline(
             "stitched": config.wants_stitch(),
         }
 
-    outputs = export_all(job, config)
+    lengths = [max(0.1, float(c["end_s"]) - float(c["start_s"])) for c in clips]
+
+    def encoding(i: int, seconds: float) -> None:
+        done = sum(lengths[:i]) + min(seconds, lengths[i])
+        progress({"stage": "encode", "clip": i + 1, "clips": len(clips), "percent": round(100 * done / sum(lengths))})
+
+    outputs = export_all(job, config, on_progress=encoding)
 
     if config.add_voice:
+        progress({"stage": "voice"})
         voice_id = config.voice_id.strip() or DEFAULT_ELEVENLABS_VOICE_ID
         add_voice_from_clips_json(job.output_dir, job.clips_path, voice_id)
 
@@ -92,6 +102,7 @@ def run_pipeline(
             if p.exists():
                 stitch_paths.append(p)
         if stitch_paths:
+            progress({"stage": "stitch"})
             compilation = stitch_outputs(stitch_paths, job)
             # Surface compilation first in downloads / result list
             outputs = [compilation] + [p for p in outputs if p != compilation]

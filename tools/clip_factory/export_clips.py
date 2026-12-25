@@ -310,11 +310,13 @@ def export_clip(
     _run_ffmpeg(cmd, title=title, config=config, on_progress=on_progress)
 
 
-def export_all(job: JobPaths, config: JobConfig) -> list[Path]:
+def export_all(
+    job: JobPaths, config: JobConfig, *, on_progress: Callable[[int, float], None] | None = None
+) -> list[Path]:
     clips = json.loads(job.clips_path.read_text(encoding="utf-8"))
     transcript = load_transcript(job.transcript_path) if job.transcript_path.exists() else None
     outputs: list[Path] = []
-    for clip in clips:
+    for i, clip in enumerate(clips):
         cid = clip.get("id", "01")
         title = clip.get("title", "clip")
         fname = f"{cid}-{slugify(title)}.mp4"
@@ -327,6 +329,7 @@ def export_all(job: JobPaths, config: JobConfig) -> list[Path]:
             config,
             transcript,
             title=title,
+            on_progress=(lambda s, _, i=i: on_progress(i, s)) if on_progress else None,
         )
         outputs.append(out)
     return outputs

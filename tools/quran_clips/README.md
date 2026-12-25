@@ -4,7 +4,7 @@ Separate UI from Clip Factory. Cut Surah clips from a prayer video using a **pas
 
 ## Workflow
 
-1. Open **http://localhost:8767**
+1. Double-click **`start.bat`** in the repo root (starts all three tools and opens this page), or run `tools/quran_clips/server.py` and open **http://localhost:8767**
 2. Choose the prayer video: **drop or select** a file, **pick from a folder** (read in place — no upload, best for large files; starts in your `Videos` folder and remembers the last one), or paste a **YouTube link** (fills in the title, and the summary when the description or chapters have times; downloads are kept in `work/clip-jobs/_youtube_cache/` for re-use)
 3. **Paste the video title** (or keep the file name) — date, prayer, and place come from this, not from a leftover example date
 4. **Paste** the segment summary (Adhan / First Rak'ah / Second Rak'ah / …)
@@ -40,6 +40,16 @@ The paste does **not** need to say “First/Second Rak’ah” — ranges are in
 - **Also save MP3**: 320 kbps, next to the MP4
 
 The page remembers these. Tab 2 shows how far **Until next sound** moved each end.
+
+## Settings
+
+**⚙ Settings** holds what used to be fixed in the code. It applies to new cuts and re-cuts, not to clips you already made.
+
+- **Reciters**: any short name (`Shamsaan`, `Al-Sudais`) becomes the full name in titles and descriptions
+- **Default place**: used when neither the title nor the summary names one
+- **Description** and **hashtags**: templates with fields such as `{surah}` and `{reciter}`; a line whose reciter, date or notes are unknown is left out
+
+Saved in `config/quran_presets.json`, which you can commit. Until you save, the defaults in `tools/quran_clips/presets.py` apply.
 
 ## Publishing
 

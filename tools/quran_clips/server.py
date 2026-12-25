@@ -9,38 +9,42 @@ Surah ranges (no Gemini) → cut clips + YouTube titles/descriptions.
 from __future__ import annotations
 
 import json
-import mimetypes
-import os
-import re
 import shutil
 import sys
 import threading
 import time
 import traceback
-import uuid
 from collections import deque
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, quote, unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 UI_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "tools"))
 
-from quran_clips import history, publish, youtube  # noqa: E402
+from quran_clips import history, presets, publish, youtube  # noqa: E402
 from quran_clips.parse_summary import parse_summary  # noqa: E402
 from quran_clips.pipeline import (  # noqa: E402
     QuranJobError,
-    _safe_filename as safe_filename,
     allocate_job_id,
     clean_options,
     job_id_from_video_title,
     preview_packaging,
     run_quran_job,
 )
-from quran_clips.titles import DEFAULT_END_BUFFER_S, build_youtube_title  # noqa: E402
+from quran_clips.titles import DEFAULT_END_BUFFER_S, build_youtube_title, sample_text  # noqa: E402
+from suite.web import (  # noqa: E402
+    TOOLS,
+    LocalHandler,
+    local_video,
+    new_upload_dir,
+    open_folder,
+    remove_stale_uploads,
+    serve,
+    stream_multipart,
+)
 
-PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8767
+PORT = int(sys.argv[1]) if len(sys.argv) > 1 else TOOLS["quran"][1]
 
 
 class JobQueue:
@@ -363,106 +367,14 @@ def parse_end_buffer_s(value: object, default: float = DEFAULT_END_BUFFER_S) -> 
 def clip_meta(fields: dict) -> dict[str, str]:
     return {
         "sheikh": str(fields.get("sheikh") or "").strip(),
-        "place": str(fields.get("place") or "Makkah").strip(),
+        "place": str(fields.get("place") or presets.load()["default_place"]).strip(),
         "date": str(fields.get("date") or "").strip(),
         "prayer": str(fields.get("prayer") or "").strip(),
     }
 
 
-def stream_multipart(rfile, length: int, content_type: str, dest: Path) -> tuple[dict[str, str], Path | None]:
-    """Read a form from the socket. A file goes straight to disk in dest, never into memory."""
-    m = re.search(r"boundary=(.+)", content_type)
-    if not m:
-        raise ValueError("missing multipart boundary")
-    delim = b"\r\n--" + m.group(1).strip().strip('"').encode("utf-8")
-    buf, left = b"\r\n", length
-    fields: dict[str, str] = {}
-    video: Path | None = None
-
-    def fill() -> None:
-        nonlocal buf, left
-        chunk = rfile.read(min(left, 1024 * 1024))
-        if not chunk:
-            raise ValueError("The upload was cut off")
-        left -= len(chunk)
-        buf += chunk
-
-    def take_until(mark: bytes, sink) -> None:
-        nonlocal buf
-        while (at := buf.find(mark)) < 0:
-            keep = len(mark) - 1
-            sink(buf[:-keep])
-            buf = buf[-keep:]
-            fill()
-        sink(buf[:at])
-        buf = buf[at + len(mark):]
-
-    take_until(delim, lambda _: None)
-    while True:
-        while len(buf) < 2:
-            fill()
-        if buf[:2] == b"--":
-            return fields, video
-        head: list[bytes] = []
-        take_until(b"\r\n\r\n", head.append)
-        headers = b"".join(head).decode("utf-8", errors="replace")
-        name_m = re.search(r'[; ]name="([^"]+)"', headers)
-        file_m = re.search(r'filename="([^"]*)"', headers)
-        if file_m and file_m.group(1) and video is None:
-            given = Path(file_m.group(1).replace("\\", "/"))
-            dest.mkdir(parents=True, exist_ok=True)
-            video = dest / (safe_filename(given.stem) + (given.suffix or ".mp4"))
-            with video.open("wb") as f:
-                take_until(delim, f.write)
-        else:
-            value: list[bytes] = []
-            take_until(delim, value.append)
-            if name_m and not file_m:
-                fields[name_m.group(1)] = b"".join(value).decode("utf-8")
-
-
 def upload_root() -> Path:
     return ROOT / "work" / "clip-jobs" / "_quran_upload_tmp"
-
-
-def remove_stale_uploads() -> None:
-    """Uploads left by a server that was stopped with jobs waiting. Only folders named by us."""
-    for d in upload_root().glob("up-*"):
-        if time.time() - d.stat().st_mtime > 24 * 3600:
-            shutil.rmtree(d, ignore_errors=True)
-
-
-def local_video(path: str) -> Path | None:
-    """A video file on this computer that the user picked, or None."""
-    p = Path(path)
-    return p if p.is_absolute() and p.suffix.lower() in history.VIDEO_SUFFIXES and p.is_file() else None
-
-
-def list_folder(path: str) -> dict:
-    if path.strip():
-        folder = Path(path.strip().strip('"')).expanduser()
-    else:
-        folder = next((d for d in (Path.home() / "Videos", ROOT / "videos") if d.is_dir()), Path.home())
-    if not folder.is_absolute() or not folder.is_dir():
-        raise ValueError(f"Folder not found: {folder}")
-    dirs, files = [], []
-    for entry in os.scandir(folder):
-        try:
-            if entry.name.startswith((".", "$")):
-                continue
-            if entry.is_dir():
-                dirs.append({"name": entry.name, "path": entry.path})
-            elif Path(entry.name).suffix.lower() in history.VIDEO_SUFFIXES:
-                st = entry.stat()
-                files.append({"name": entry.name, "path": entry.path, "size": st.st_size, "modified": st.st_mtime})
-        except OSError:
-            continue  # unreadable entry
-    return {
-        "path": str(folder),
-        "parent": str(folder.parent) if folder.parent != folder else None,
-        "dirs": sorted(dirs, key=lambda d: d["name"].lower()),
-        "files": sorted(files, key=lambda f: -f["modified"]),
-    }
 
 
 def _job_result(job_id: str | None) -> dict:
@@ -473,76 +385,14 @@ def _job_result(job_id: str | None) -> dict:
     return snap.get("result") or {}
 
 
-class Handler(BaseHTTPRequestHandler):
-    def log_message(self, *args):  # quiet
-        pass
-
-    def send_json(self, obj, code=200):
-        body = json.dumps(obj).encode("utf-8")
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def _from_this_page(self) -> bool:
-        """Refuse other websites: this server can read local videos and post to YouTube."""
-        def local(host: str | None) -> bool:
-            return host in ("localhost", "127.0.0.1", "::1")
-
-        origin = self.headers.get("Origin")
-        return (
-            local(urlparse(f"//{self.headers.get('Host') or ''}").hostname)
-            and (origin is None or local(urlparse(origin).hostname))
-            and self.headers.get("Sec-Fetch-Site") != "cross-site"
-        )
-
-    def _query(self, name: str) -> str:
-        return (parse_qs(urlparse(self.path).query).get(name) or [""])[0]
+class Handler(LocalHandler):
+    tool = "quran"
 
     def _query_job_id(self) -> str | None:
         parsed = urlparse(self.path)
         qs = parse_qs(parsed.query)
         vals = qs.get("job_id") or []
         return vals[0] if vals else None
-
-    def send_media(self, path: Path) -> None:
-        """Stream a video, honouring a single Range so the browser can seek."""
-        size = path.stat().st_size
-        start, end, code = 0, size - 1, 200
-        m = re.fullmatch(r"bytes=(\d*)-(\d*)", (self.headers.get("Range") or "").strip())
-        if m and (m.group(1) or m.group(2)):
-            if m.group(1):
-                start = int(m.group(1))
-                end = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
-            else:
-                start = max(0, size - int(m.group(2)))
-            if start >= size or start > end:
-                self.send_response(416)
-                self.send_header("Content-Range", f"bytes */{size}")
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-                return
-            code = 206
-        self.send_response(code)
-        self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "video/mp4")
-        self.send_header("Accept-Ranges", "bytes")
-        self.send_header("Content-Length", str(end - start + 1))
-        if code == 206:
-            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
-        self.end_headers()
-        left = end - start + 1
-        try:
-            with path.open("rb") as f:
-                f.seek(start)
-                while left > 0:
-                    chunk = f.read(min(left, 256 * 1024))
-                    if not chunk:
-                        break
-                    self.wfile.write(chunk)
-                    left -= len(chunk)
-        except ConnectionError:
-            pass  # the browser stops reading whenever the user seeks
 
     def do_GET(self):
         path = urlparse(self.path).path
@@ -552,12 +402,12 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if path in ("/", "/index.html"):
-            body = (UI_DIR / "index.html").read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            self.send_page(UI_DIR / "index.html")
+            return
+        if self.send_shared(path):
+            return
+        if path == "/api/presets":
+            self.send_json(presets.for_editor())
             return
         if path == "/api/status":
             self.send_json(job_queue.snapshot(job_id))
@@ -570,12 +420,6 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/youtube-download":
             self.send_json(youtube.downloads.state(self._query("id")))
-            return
-        if path == "/api/folder":
-            try:
-                self.send_json(list_folder(self._query("path")))
-            except (ValueError, OSError) as e:
-                self.send_json({"error": str(e)}, 400)
             return
         if path in ("/api/local-media", "/api/youtube-media"):
             media = (
@@ -616,12 +460,7 @@ class Handler(BaseHTTPRequestHandler):
             if not out_dir.is_dir():
                 self.send_json({"error": f"output folder missing: {out_dir}"}, 404)
                 return
-            try:
-                os.startfile(str(out_dir.resolve()))  # type: ignore[attr-defined]
-            except AttributeError:
-                import subprocess
-
-                subprocess.Popen(["xdg-open", str(out_dir.resolve())])
+            open_folder(out_dir)
             self.send_json({"opened": str(out_dir.resolve())})
             return
         if path.startswith("/api/download/"):
@@ -635,14 +474,7 @@ class Handler(BaseHTTPRequestHandler):
             if not fpath.is_file():
                 self.send_json({"error": "file not found"}, 404)
                 return
-            data = fpath.read_bytes()
-            ctype = mimetypes.guess_type(str(fpath))[0] or "application/octet-stream"
-            self.send_response(200)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(data)))
-            self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quote(fpath.name)}")
-            self.end_headers()
-            self.wfile.write(data)
+            self.send_download(fpath)
             return
         self.send_json({"error": "not found"}, 404)
 
@@ -657,6 +489,16 @@ class Handler(BaseHTTPRequestHandler):
             self._process_upload(length, ctype)
             return
         body = self.rfile.read(length)
+
+        if self.path in ("/api/presets", "/api/presets/preview"):
+            try:
+                data = presets.clean(json.loads(body.decode("utf-8")))
+                if self.path == "/api/presets":
+                    presets.save(data)
+                self.send_json({"presets": data, "sample": sample_text(data)})
+            except (ValueError, OSError) as e:
+                self.send_json({"error": str(e)}, 400)
+            return
 
         if self.path == "/api/youtube-info":
             try:
@@ -701,7 +543,7 @@ class Handler(BaseHTTPRequestHandler):
                 title = build_youtube_title(
                     payload.get("surah") or "",
                     sheikh=payload.get("sheikh") or "",
-                    place=payload.get("place") or "Makkah",
+                    place=payload.get("place") or presets.load()["default_place"],
                     date=payload.get("date") or "",
                     prayer=payload.get("prayer") or "",
                 )
@@ -767,7 +609,7 @@ class Handler(BaseHTTPRequestHandler):
         self._enqueue(fields)
 
     def _process_upload(self, length: int, ctype: str) -> None:
-        dest = upload_root() / f"up-{uuid.uuid4().hex}"
+        dest = new_upload_dir(upload_root())
         accepted = False
         try:
             fields, video = stream_multipart(self.rfile, length, ctype, dest)
@@ -798,8 +640,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    remove_stale_uploads()
+    remove_stale_uploads(upload_root())
     print(f"Quran Clips  ->  http://localhost:{PORT}")
     print("Select/drop video + paste summary. DeepSeek if DEEPSEEK_API_KEY set.")
-    print("(Separate from Clip Factory 8766 and Cut Editor 8765)")
-    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+    serve(Handler, PORT)

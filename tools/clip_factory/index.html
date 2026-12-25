@@ -14,7 +14,18 @@
     background: var(--bg); color: var(--text);
     min-height: 100vh; padding: 24px;
   }
-  .wrap { max-width: 720px; margin: 0 auto; }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  .layout { display: grid; gap: 16px; align-items: start; }
+  .layout > * { min-width: 0; }
+  @media (min-width: 1000px) {
+    .layout { grid-template-columns: minmax(0, 1fr) 340px; }
+    .rail { position: sticky; top: 16px; }
+    #job_list { max-height: calc(100vh - 150px); overflow-y: auto; }
+  }
+  [hidden] { display: none !important; }
+  .screen { display: none; }
+  .screen.active { display: block; }
+  .card h2 { font-size: 15px; margin-bottom: 8px; }
   h1 { font-size: 22px; margin-bottom: 4px; }
   .sub { color: var(--dim); margin-bottom: 24px; font-size: 13px; }
   .card {
@@ -59,31 +70,58 @@
     padding: 12px 24px; font-size: 15px; font-weight: 600; cursor: pointer;
   }
   button:disabled { opacity: 0.5; cursor: default; }
-  #log {
+  .log {
     background: #0e1015; border-radius: 8px; padding: 12px; font-family: ui-monospace, monospace;
     font-size: 12px; white-space: pre-wrap; max-height: 240px; overflow-y: auto;
     color: var(--dim); margin-top: 12px;
   }
-  #downloads a {
-    display: inline-block; margin: 6px 8px 0 0; color: var(--accent);
+  .more { margin-bottom: 14px; }
+  .more summary { cursor: pointer; color: var(--accent); font-size: 13px; margin-bottom: 10px; }
+  .mini, .clip a {
+    display: inline-block; padding: 5px 10px; border-radius: 6px; background: #262a36; color: var(--text);
+    border: 1px solid #3a4055; font: inherit; font-size: 12px; cursor: pointer; text-decoration: none;
   }
+  .mini:hover, .clip a:hover { border-color: var(--accent); }
+  .actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .job { padding: 12px 4px 12px 0; border-top: 1px solid #2a3040; }
+  .job-name { font-size: 13px; word-break: break-word; }
+  .job-status { font-size: 12px; color: var(--dim); margin: 2px 0 6px; word-break: break-word; }
+  .job-status.err { color: var(--err); }
+  .bar { height: 6px; border-radius: 3px; background: #262a36; overflow: hidden; margin: 6px 0; }
+  .bar > div { height: 100%; background: var(--accent); }
+  .clip { border: 1px solid #2a3040; border-radius: 8px; padding: 14px; margin-bottom: 12px; background: #171a22; }
+  .clip h3 { font-size: 14px; margin-bottom: 2px; word-break: break-word; }
+  .clip video { width: 100%; max-height: 420px; background: #000; border-radius: 8px; display: block; margin: 8px 0; }
+  .clip p { font-size: 13px; margin-bottom: 8px; word-break: break-word; }
+  #toasts { position: fixed; right: 20px; bottom: 20px; width: min(360px, calc(100vw - 40px)); display: grid; gap: 8px; z-index: 10; }
+  .toast { background: var(--panel); border: 1px solid var(--ok); border-radius: 8px; padding: 12px; box-shadow: 0 4px 16px #0008; word-break: break-word; }
+  .toast.err { border-color: var(--err); color: var(--text); }
+  .toast .actions { margin-top: 8px; }
   .err { color: var(--err); }
   .ok { color: var(--ok); }
 </style>
 </head>
 <body>
+<script src="/suite/nav.js"></script>
+<script src="/suite/folder.js"></script>
 <div class="wrap">
   <h1>Clip Factory</h1>
-  <p class="sub">Lane B — timed captions + Gemini viral clips, or scene splits; FFmpeg exports.
-    Separate from the Cut Editor (port 8765).</p>
+  <p class="sub">Turn a long video into short clips: the best moments picked by Gemini, one clip per scene, or the whole video with captions.</p>
 
+  <div class="seg-toggle">
+    <button type="button" id="tab_make" class="active">1 · Make clips</button>
+    <button type="button" id="tab_clips">2 · Clips</button>
+  </div>
+  <div class="layout"><main>
+  <div id="screen_make" class="screen active">
   <form id="form" class="card">
-    <label for="video">Video file</label>
-    <p class="hint">MP4, MOV, MKV, WebM — Gemini does not watch the video; it reads your transcript timestamps.</p>
-    <input type="file" id="video" name="video" accept="video/*" required>
+    <label>Video file</label>
+    <div id="video_drop" class="drop-zone" tabindex="0" role="button" style="margin-bottom:0">Drop video here or click to select<br><span style="font-size:11px">MP4 / MOV / MKV / WebM</span></div>
+    <input type="file" id="video" accept="video/*" hidden>
+    <details id="folder_box"></details>
 
-    <label>Captions (required — must be timed for viral finding)</label>
-    <p class="hint">YouTube transcript paste, or SRT / VTT / TXT / JSON with timestamps</p>
+    <label style="margin-top:16px">Captions</label>
+    <p class="hint">Gemini reads the captions, not the picture, so they need times: a YouTube transcript, or an SRT, VTT, TXT or JSON file.</p>
     <div class="seg-toggle">
       <button type="button" id="mode_paste" class="active">Paste transcript</button>
       <button type="button" id="mode_file">Upload file</button>
@@ -94,7 +132,7 @@
     </div>
     <div id="panel_file" class="captions-panel">
       <div id="drop_zone" class="drop-zone">Drop captions file here or click to browse<br><span style="font-size:11px">.srt .vtt .txt .json</span></div>
-      <input type="file" id="captions_file" name="captions" accept=".srt,.vtt,.txt,.json" hidden>
+      <input type="file" id="captions_file" accept=".srt,.vtt,.txt,.json" hidden>
     </div>
     <div id="captions_status" class="ok-hint" hidden></div>
     <div id="captions_warn" class="warn" hidden></div>
@@ -118,10 +156,6 @@
         <label><input type="radio" name="profile" value="horizontal"> 16:9 (1920×1080)</label>
         <label><input type="radio" name="profile" value="shorts"> 9:16 Shorts (1080×1920)</label>
       </div>
-      <div class="row">
-        <label><input type="checkbox" id="crop_override" name="crop_override"> Override crop manually</label>
-        <label><input type="checkbox" id="crop" name="crop"> Force crop</label>
-      </div>
     </fieldset>
 
     <div id="viral_opts">
@@ -132,7 +166,6 @@
         </label>
         <label>Max clips <input type="number" id="max_clips" value="10" min="1" max="20" style="width:60px" title="How many viral segments Gemini may pick (use clips or compilation mode)"></label>
       </div>
-      <p class="hint">Default 15–60s per segment. Raise max length if you want longer cuts. Use mode “clips” or “compilation” (not “single”) to get multiple moments across a long video.</p>
     </div>
 
     <div id="scenes_opts" hidden>
@@ -144,6 +177,9 @@
         <label>Min scene length
           <input type="number" id="scene_min_dur" value="3" min="1" max="60" step="0.5" style="width:70px">
         </label>
+      </div>
+      <details class="more"><summary>Advanced detection settings</summary>
+      <div class="row">
         <label>Snap tolerance (sec)
           <input type="number" id="scene_snap_tolerance" value="2" min="0" max="10" step="0.5" style="width:70px"
             title="Max distance to snap a boundary to a visual cut">
@@ -176,16 +212,25 @@
             title="Debounce cuts for this many frames at detection time">
         </label>
       </div>
-      <p class="hint">Splits on transcript timestamp gaps, then snaps cuts to PySceneDetect visual changes. Shorts can be 3s+. Preview uses the selected video when available.</p>
-      <button type="button" id="btn_preview_scenes" style="margin-bottom:12px;padding:8px 16px;font-size:13px">Preview scenes</button>
+      </details>
+      <button type="button" id="btn_preview_scenes" class="mini" style="margin-bottom:12px">Preview scenes</button>
       <div id="scenes_preview" class="hint" style="max-height:180px;overflow-y:auto;white-space:pre-wrap;font-family:ui-monospace,monospace;font-size:12px"></div>
     </div>
 
     <div class="row">
       <label><input type="checkbox" id="burn_captions" checked> Burn captions into video</label>
-      <label><input type="checkbox" id="keep_audio" checked> Keep original audio</label>
     </div>
 
+    <details class="more"><summary>More options: sound, AI voice, crop</summary>
+    <div class="row">
+      <label><input type="checkbox" id="keep_audio" checked> Keep original audio</label>
+      <label>Crop
+        <select id="crop">
+          <option value="">Automatic (only for 9:16)</option>
+          <option value="true">Always crop to fill</option>
+          <option value="false">Never crop, add bars</option>
+        </select></label>
+    </div>
     <div class="row">
       <label><input type="checkbox" id="add_voice"> Add AI voice (ElevenLabs, replaces audio)</label>
       <label>Voice ID
@@ -193,23 +238,29 @@
       </label>
     </div>
 
-    <button type="submit" id="btn">Process</button>
-  </form>
+    </details>
 
-  <div class="card">
-    <strong>Status</strong>
-    <div id="status" class="hint">Ready.</div>
-    <div id="log"></div>
-    <div id="downloads"></div>
+    <button type="submit" id="btn">Add to queue</button>
+    <div id="status" class="hint" style="margin-top:10px" role="status">Ready.</div>
+  </form>
+  </div>
+
+  <div id="screen_clips" class="screen">
+    <div class="card" id="clip_list"><p class="hint">Nothing open. Pick a finished job, or make some clips first.</p></div>
+  </div>
+  </main>
+  <aside class="card rail">
+    <h2>Jobs</h2>
+    <div id="job_list"><p class="hint">Loading…</p></div>
+  </aside>
   </div>
 </div>
+<div id="toasts" role="status" aria-live="polite"></div>
 
 <script>
 const form = document.getElementById('form');
 const btn = document.getElementById('btn');
 const statusEl = document.getElementById('status');
-const logEl = document.getElementById('log');
-const dlEl = document.getElementById('downloads');
 const modePasteBtn = document.getElementById('mode_paste');
 const modeFileBtn = document.getElementById('mode_file');
 const panelPaste = document.getElementById('panel_paste');
@@ -225,7 +276,6 @@ const modeHint = document.getElementById('mode_hint');
 const scenesPreview = document.getElementById('scenes_preview');
 const btnPreviewScenes = document.getElementById('btn_preview_scenes');
 let captionsMode = 'paste';
-let pollTimer = null;
 let previewTimer = null;
 
 function selectedMode() {
@@ -263,11 +313,17 @@ function setCaptionsMode(mode) {
   updateCaptionsWarn();
 }
 
-modePasteBtn.addEventListener('click', () => {
-  setCaptionsMode('paste');
+const captionsPrompt = dropZone.innerHTML;
+function clearCaptionsFile() {
   captionsFile.value = '';
   dropZone.classList.remove('has-file');
-  dropZone.innerHTML = 'Drop captions file here or click to browse<br><span style="font-size:11px">.srt .vtt .txt .json</span>';
+  dropZone.innerHTML = captionsPrompt;
+  updateCaptionsWarn();
+}
+
+modePasteBtn.addEventListener('click', () => {
+  setCaptionsMode('paste');
+  clearCaptionsFile();
 });
 
 modeFileBtn.addEventListener('click', () => {
@@ -286,13 +342,18 @@ function showTiming(data) {
     captionsStatus.hidden = true;
     captionsWarn.hidden = false;
     captionsWarn.textContent =
-      'Untimed — Gemini will skip viral finding and only export the first max-duration seconds. ' +
-      'Paste YouTube [MM:SS](https://youtu.be/...?t=N) lines, or upload SRT/VTT. Scenes mode requires timed captions.';
+      'These captions have no times, so only the start of the video would be exported. ' +
+      'Paste the YouTube transcript with its times, or use an SRT or VTT file.';
   } else {
     captionsWarn.hidden = true;
     captionsStatus.hidden = false;
     captionsStatus.textContent = 'Timed captions OK — ' + data.timing;
   }
+}
+
+// Files keep their name, which tells the server how to read them.
+function captionsName() {
+  return captionsMode === 'file' && captionsFile.files[0] ? captionsFile.files[0].name : 'captions.txt';
 }
 
 async function previewCaptionsText(text) {
@@ -304,7 +365,7 @@ async function previewCaptionsText(text) {
     const res = await fetch('/api/preview-captions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ captions_text: text }),
+      body: JSON.stringify({ captions_text: text, captions_name: captionsName() }),
     });
     const data = await res.json();
     if (!res.ok) {
@@ -370,7 +431,7 @@ function setCaptionFile(f) {
   captionsFile.files = dt.files;
   captionsPaste.value = '';
   dropZone.classList.add('has-file');
-  dropZone.innerHTML = `<strong>${f.name}</strong><br><span style="font-size:11px">Click or drop to replace</span>`;
+  dropZone.innerHTML = `<strong>${escapeHtml(f.name)}</strong><br><span style="font-size:11px">Click or drop to replace</span>`;
   updateCaptionsWarn();
 }
 
@@ -395,39 +456,9 @@ btnPreviewScenes.addEventListener('click', async () => {
     return;
   }
   scenesPreview.textContent = 'Previewing…';
+  btnPreviewScenes.disabled = true;
   try {
-    const videoFile = document.getElementById('video').files[0];
-    let res;
-    if (videoFile) {
-      const fd = new FormData();
-      fd.append('captions_text', text);
-      fd.append('video', videoFile);
-      fd.append('scene_gap', document.getElementById('scene_gap').value);
-      fd.append('min_dur', document.getElementById('scene_min_dur').value);
-      fd.append('scene_snap_tolerance', document.getElementById('scene_snap_tolerance').value);
-      fd.append('scene_end_pad', document.getElementById('scene_end_pad').value);
-      fd.append('scene_detector', document.getElementById('scene_detector').value);
-      fd.append('scene_content_threshold', document.getElementById('scene_content_threshold').value);
-      fd.append('scene_fade_threshold', document.getElementById('scene_fade_threshold').value);
-      fd.append('scene_min_scene_len', document.getElementById('scene_min_scene_len').value);
-      res = await fetch('/api/preview-scenes', { method: 'POST', body: fd });
-    } else {
-      res = await fetch('/api/preview-scenes', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          captions_text: text,
-          scene_gap: parseFloat(document.getElementById('scene_gap').value) || 10,
-          min_dur: parseFloat(document.getElementById('scene_min_dur').value) || 3,
-          scene_snap_tolerance: parseFloat(document.getElementById('scene_snap_tolerance').value) || 2,
-          scene_end_pad: parseFloat(document.getElementById('scene_end_pad').value) || 0.75,
-          scene_detector: document.getElementById('scene_detector').value,
-          scene_content_threshold: parseFloat(document.getElementById('scene_content_threshold').value) || 27,
-          scene_fade_threshold: parseFloat(document.getElementById('scene_fade_threshold').value) || 12,
-          scene_min_scene_len: parseInt(document.getElementById('scene_min_scene_len').value, 10) || 15,
-        }),
-      });
-    }
+    const res = await send('/api/preview-scenes', { captions_text: text, captions_name: captionsName(), ...sceneFields() });
     const data = await res.json();
     if (!res.ok || data.error) {
       scenesPreview.textContent = data.error || 'Preview failed';
@@ -457,102 +488,285 @@ btnPreviewScenes.addEventListener('click', async () => {
     scenesPreview.textContent = lines.filter((x) => x !== undefined && x !== '').join('\n');
   } catch (err) {
     scenesPreview.textContent = 'Preview failed';
+  } finally {
+    btnPreviewScenes.disabled = false;
   }
 });
+
+function sceneFields() {
+  const v = (id) => document.getElementById(id).value;
+  return {
+    min_dur: v('scene_min_dur'),
+    max_dur: '600',
+    scene_gap: v('scene_gap'),
+    scene_snap_tolerance: v('scene_snap_tolerance'),
+    scene_end_pad: v('scene_end_pad'),
+    scene_detector: v('scene_detector'),
+    scene_content_threshold: v('scene_content_threshold'),
+    scene_fade_threshold: v('scene_fade_threshold'),
+    scene_min_scene_len: v('scene_min_scene_len'),
+  };
+}
+
+/* ---- Video: { file } dropped or selected, or { path } read in place ---- */
+const videoInput = document.getElementById('video');
+const videoDrop = document.getElementById('video_drop');
+const videoPrompt = videoDrop.innerHTML;
+let source = null;
+
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
+function setStatus(text, cls) {
+  statusEl.textContent = text;
+  statusEl.className = cls || 'hint';
+}
+
+function setSource(next, label) {
+  source = next;
+  videoDrop.classList.toggle('has-file', !!next);
+  videoDrop.innerHTML = next ? `<strong>${escapeHtml(label)}</strong><br><span style="font-size:11px">Click or drop to replace</span>` : videoPrompt;
+  if (next) setStatus('Video ready.', 'ok');
+}
+
+function setVideoFile(file) {
+  if (!file) return;
+  if (!file.type.startsWith('video/') && !/\.(mp4|mov|mkv|webm|m4v)$/i.test(file.name)) {
+    setStatus('Drop a video file (MP4, etc.).', 'err');
+    return;
+  }
+  setSource({ file }, `${file.name} (${fmtSize(file.size)})`);
+}
+
+videoDrop.onclick = () => videoInput.click();
+videoDrop.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); videoInput.click(); } };
+videoInput.onchange = () => { setVideoFile(videoInput.files[0]); videoInput.value = ''; };
+videoDrop.ondragover = (e) => { e.preventDefault(); videoDrop.classList.add('dragover'); };
+videoDrop.ondragleave = () => videoDrop.classList.remove('dragover');
+videoDrop.ondrop = (e) => {
+  e.preventDefault();
+  videoDrop.classList.remove('dragover');
+  setVideoFile(e.dataTransfer.files[0]);
+};
+folderPicker(document.getElementById('folder_box'), 'clipFactoryFolder', (f) => {
+  setSource({ path: f.path }, `${f.name} (${fmtSize(f.size)}, read in place)`);
+});
+
+// Send fields with the chosen video, if there is one.
+function send(url, fields) {
+  if (source && source.file) {
+    const fd = new FormData();
+    fd.append('video', source.file);
+    Object.entries(fields).forEach(([k, v]) => fd.append(k, v));
+    return fetch(url, { method: 'POST', body: fd });
+  }
+  return fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(source ? { ...fields, local_path: source.path } : fields),
+  });
+}
 
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
-  const pasteText = captionsPaste.value.trim();
-  const file = captionsFile.files[0];
-  if (captionsMode === 'paste' && !pasteText) {
-    statusEl.textContent = 'Paste a transcript or switch to Upload file.';
-    statusEl.className = 'err';
-    return;
-  }
-  if (captionsMode === 'file' && !file) {
-    statusEl.textContent = 'Choose a captions file or switch to Paste transcript.';
-    statusEl.className = 'err';
-    return;
-  }
-  btn.disabled = true;
-  statusEl.textContent = 'Uploading and processing…';
-  statusEl.className = 'hint';
-  logEl.textContent = '';
-  dlEl.innerHTML = '';
-
+  const text = await getCaptionsText();
+  if (!source) return setStatus('Choose a video first.', 'err');
+  if (!text) return setStatus('Paste a transcript or choose a captions file.', 'err');
   const mode = selectedMode();
-  const isScenes = mode === 'scenes';
-
-  const fd = new FormData();
-  fd.append('video', document.getElementById('video').files[0]);
-  fd.append('captions_mode', captionsMode);
-  if (captionsMode === 'paste') {
-    fd.append('captions_text', pasteText);
-  } else {
-    fd.append('captions', file);
-  }
-  fd.append('mode', mode);
-  fd.append('profile', form.profile.value);
-  if (document.getElementById('crop_override').checked) {
-    fd.append('crop', document.getElementById('crop').checked ? 'true' : 'false');
-  }
-  if (isScenes) {
-    fd.append('min_dur', document.getElementById('scene_min_dur').value);
-    fd.append('max_dur', '600');
-    fd.append('scene_gap', document.getElementById('scene_gap').value);
-    fd.append('scene_snap_tolerance', document.getElementById('scene_snap_tolerance').value);
-    fd.append('scene_end_pad', document.getElementById('scene_end_pad').value);
-    fd.append('scene_detector', document.getElementById('scene_detector').value);
-    fd.append('scene_content_threshold', document.getElementById('scene_content_threshold').value);
-    fd.append('scene_fade_threshold', document.getElementById('scene_fade_threshold').value);
-    fd.append('scene_min_scene_len', document.getElementById('scene_min_scene_len').value);
-    fd.append('scene_export_stats', 'true');
-    fd.append('scene_export_thumbs', 'true');
-  } else {
-    fd.append('min_dur', document.getElementById('min_dur').value);
-    fd.append('max_dur', document.getElementById('max_dur').value);
-    fd.append('max_clips', document.getElementById('max_clips').value);
-  }
-  fd.append('burn_captions', document.getElementById('burn_captions').checked ? 'true' : 'false');
-  fd.append('keep_audio', document.getElementById('keep_audio').checked ? 'true' : 'false');
-  fd.append('add_voice', document.getElementById('add_voice').checked ? 'true' : 'false');
-  fd.append('voice_id', document.getElementById('voice_id').value);
-  if (mode === 'compilation') {
-    fd.append('stitch', 'true');
-  }
-
-  const res = await fetch('/api/process', { method: 'POST', body: fd });
-  const data = await res.json();
-  if (!res.ok) {
-    statusEl.textContent = data.error || 'Failed to start';
-    statusEl.className = 'err';
+  const v = (id) => document.getElementById(id).value;
+  const on = (id) => String(document.getElementById(id).checked);
+  const fields = {
+    captions_text: text,
+    captions_name: captionsName(),
+    mode,
+    profile: form.profile.value,
+    crop: v('crop'),
+    burn_captions: on('burn_captions'),
+    keep_audio: on('keep_audio'),
+    add_voice: on('add_voice'),
+    voice_id: v('voice_id'),
+    ...(mode === 'scenes' ? sceneFields() : { min_dur: v('min_dur'), max_dur: v('max_dur'), max_clips: v('max_clips') }),
+  };
+  const sent = source;
+  btn.disabled = true;
+  setStatus(source.file ? 'Uploading…' : 'Adding…');
+  try {
+    const res = await send('/api/process', fields);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    watched.add(data.job_id);
+    // Ready for the next video; the options stay as they are.
+    if (source === sent) {
+      setSource(null);
+      captionsPaste.value = '';
+      setCaptionsMode('paste');
+      clearCaptionsFile();
+      scenesPreview.textContent = '';
+    }
+    setStatus(data.position > 1 ? `Added. ${data.position - 1} ahead of it. Ready for the next video.` : 'Added. Ready for the next video.', 'ok');
+    pollJobs();
+  } catch (err) {
+    setStatus(err.message, 'err');
+  } finally {
     btn.disabled = false;
-    return;
   }
-  pollTimer = setInterval(pollStatus, 1500);
 });
 
-async function pollStatus() {
-  const res = await fetch('/api/status');
-  const st = await res.json();
-  logEl.textContent = st.log || '';
-  if (st.running) return;
-  clearInterval(pollTimer);
-  btn.disabled = false;
-  if (st.error) {
-    statusEl.textContent = st.error;
-    statusEl.className = 'err';
+/* ---- Jobs ---- */
+const jobList = document.getElementById('job_list');
+const clipList = document.getElementById('clip_list');
+const toasts = document.getElementById('toasts');
+const watched = new Set(); // unfinished jobs to announce
+const MODE_NAMES = { clips: 'Viral clips', compilation: 'Compilation', single: 'Best clip', full: 'Full video', scenes: 'Scenes' };
+let jobs = [];
+let shownLog = null;
+let logText = '';
+let pollTimer = null;
+
+function showTab(which) {
+  ['make', 'clips'].forEach((t) => {
+    document.getElementById(`tab_${t}`).classList.toggle('active', t === which);
+    document.getElementById(`screen_${t}`).classList.toggle('active', t === which);
+  });
+}
+document.getElementById('tab_make').onclick = () => showTab('make');
+document.getElementById('tab_clips').onclick = () => showTab('clips');
+
+function button(label, onClick) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'mini';
+  b.textContent = label;
+  b.onclick = () => onClick(b);
+  return b;
+}
+
+function element(tag, cls, text) {
+  const el = document.createElement(tag);
+  el.className = cls || '';
+  el.textContent = text ?? '';
+  return el;
+}
+
+function progressText(job) {
+  const p = job.progress || {};
+  if (p.stage === 'encode') return `Making clip ${p.clip} of ${p.clips} · ${p.percent}%`;
+  return { select: 'Finding clips', voice: 'Adding the AI voice', stitch: 'Joining the clips' }[p.stage] || 'Starting';
+}
+
+function statusText(job) {
+  if (job.status === 'running') return `${progressText(job)} · ${job.elapsed_s || 0}s`;
+  if (job.status === 'queued') return `Waiting · number ${job.position} in line`;
+  if (job.status === 'error') return job.error || 'Did not finish';
+  return [MODE_NAMES[job.mode], `${job.clip_count} video${job.clip_count === 1 ? '' : 's'}`, new Date(job.updated * 1000).toLocaleDateString()].filter(Boolean).join(' · ');
+}
+
+async function openOutput(jobId) {
+  const res = await fetch(`/api/jobs/${jobId}/open`, { method: 'POST' });
+  if (!res.ok) alert((await res.json()).error);
+}
+
+function renderJobs() {
+  if (!jobs.length) {
+    jobList.replaceChildren(element('p', 'hint', 'No jobs yet.'));
     return;
   }
-  statusEl.textContent = 'Done.';
-  statusEl.className = 'ok';
-  const outputs = (st.result && st.result.outputs) || [];
-  dlEl.innerHTML = outputs.map(p => {
-    const name = p.split(/[/\\]/).pop();
-    const label = name === 'compilation.mp4' ? `${name} (stitched)` : name;
-    return `<a href="/api/download/${encodeURIComponent(name)}" download>${label}</a>`;
-  }).join('');
+  jobList.replaceChildren(...jobs.map((job) => {
+    const div = element('div', 'job');
+    div.append(element('div', 'job-name', job.title), element('div', `job-status ${job.status === 'error' ? 'err' : ''}`, statusText(job)));
+    if (job.status === 'running') {
+      const bar = element('div', 'bar');
+      const fill = element('div');
+      fill.style.width = `${(job.progress && job.progress.percent) || 0}%`;
+      bar.appendChild(fill);
+      div.appendChild(bar);
+    }
+    const actions = element('div', 'actions');
+    if (job.clip_count && job.status !== 'running') actions.append(button('View clips', () => viewClips(job.job_id)), button('Open folder', () => openOutput(job.job_id)));
+    if (job.status !== 'queued') actions.append(button('Log', () => {
+      shownLog = shownLog === job.job_id ? null : job.job_id;
+      logText = 'Loading…';
+      renderJobs();
+    }));
+    div.appendChild(actions);
+    if (shownLog === job.job_id) {
+      const pre = element('div', 'log', logText);
+      div.appendChild(pre);
+      fetch(`/api/jobs/${job.job_id}`).then((r) => r.json()).then((d) => {
+        logText = d.log || 'No log was saved for this job.';
+        pre.textContent = logText;
+      }).catch(() => {});
+    }
+    return div;
+  }));
 }
+
+async function viewClips(jobId) {
+  showTab('clips');
+  clipList.replaceChildren(element('p', 'hint', 'Loading…'));
+  const data = await (await fetch(`/api/jobs/${jobId}`)).json();
+  const job = jobs.find((j) => j.job_id === jobId);
+  const head = element('div', 'actions');
+  head.style.marginBottom = '12px';
+  head.append(button('Open output folder', () => openOutput(jobId)));
+  clipList.replaceChildren(element('h2', '', job ? job.title : jobId), head, ...data.clips.map((c) => {
+    const url = (kind) => `/api/${kind}/${jobId}/${encodeURIComponent(c.file)}`;
+    const div = element('div', 'clip');
+    div.appendChild(element('h3', '', c.title));
+    const facts = [];
+    if (c.start_s != null) facts.push(`${formatTs(c.start_s)} → ${formatTs(c.end_s)} (${Math.round(c.end_s - c.start_s)}s)`);
+    if (c.score != null && job && job.mode !== 'scenes') facts.push(`score ${c.score}`);
+    div.appendChild(element('div', 'hint', facts.join(' · ')));
+    const video = document.createElement('video');
+    video.controls = true;
+    video.preload = 'metadata';
+    video.src = url('media');
+    div.appendChild(video);
+    if (c.hook && c.hook !== c.title) div.appendChild(element('p', '', c.hook));
+    if (c.reason) div.appendChild(element('p', 'hint', c.reason));
+    const actions = element('div', 'actions');
+    const copy = (label, text) => button(label, async (b) => {
+      let ok = true;
+      try { await navigator.clipboard.writeText(text); } catch (_) { ok = false; }
+      b.textContent = ok ? 'Copied ✓' : 'Copy failed';
+      setTimeout(() => { b.textContent = label; }, 1500);
+    });
+    actions.appendChild(copy('Copy title', c.title));
+    if (c.caption) actions.appendChild(copy('Copy caption', c.caption));
+    const a = element('a', '', 'Download');
+    a.href = url('download');
+    a.download = c.file;
+    actions.appendChild(a);
+    div.appendChild(actions);
+    return div;
+  }));
+}
+
+function toast(job) {
+  const div = element('div', `toast ${job.status === 'error' ? 'err' : ''}`, job.status === 'error' ? `✕ “${job.title}” failed: ${job.error}` : `✓ “${job.title}” finished`);
+  const actions = element('div', 'actions');
+  if (job.status === 'done') actions.appendChild(button('View clips', () => { viewClips(job.job_id); div.remove(); }));
+  actions.appendChild(button('Dismiss', () => div.remove()));
+  div.appendChild(actions);
+  toasts.appendChild(div);
+}
+
+async function pollJobs() {
+  clearTimeout(pollTimer);
+  try {
+    const next = (await (await fetch('/api/jobs')).json()).jobs;
+    const changed = JSON.stringify(next) !== JSON.stringify(jobs);
+    jobs = next;
+    if (changed || !jobs.length) renderJobs();
+    jobs.forEach((j) => {
+      if (j.status === 'queued' || j.status === 'running') watched.add(j.job_id);
+      else if (watched.delete(j.job_id)) toast(j);
+    });
+  } catch (_) { /* server busy or restarting: try again */ }
+  if (watched.size) pollTimer = setTimeout(pollJobs, 1000);
+}
+pollJobs();
 </script>
 </body>
 </html>

@@ -171,17 +171,8 @@
     border: 1px solid #3a4a40; font-size: 11px; cursor: pointer; white-space: nowrap;
   }
   .mini:hover { border-color: var(--accent); }
-  .folder { margin-top: 10px; font-size: 13px; }
-  .folder summary { cursor: pointer; color: var(--accent); }
-  .folder-bar, .url-bar { display: flex; gap: 6px; margin: 8px 0; }
-  .folder-bar input, .url-bar input { flex: 1; min-width: 0; }
-  #folder_list { max-height: 260px; overflow-y: auto; border: 1px solid #2a3830; border-radius: 6px; }
-  #folder_list button {
-    display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 7px 10px; text-align: left;
-    background: none; border: 0; border-bottom: 1px solid #2a3830; color: var(--text); font-size: 12px; cursor: pointer;
-  }
-  #folder_list button:hover, #folder_list button:focus-visible { background: #243029; }
-  #folder_list button span:last-child { color: var(--dim); white-space: nowrap; }
+  .url-bar { display: flex; gap: 6px; margin: 8px 0; }
+  .url-bar input { flex: 1; min-width: 0; }
   .opts { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-top: 14px; font-size: 13px; }
   .opts label { display: flex; align-items: center; gap: 6px; margin: 0; font-weight: 400; }
   .opts select { background: #243029; color: var(--text); border: 1px solid #3a4a40; border-radius: 6px; padding: 6px; }
@@ -203,15 +194,32 @@
   }
   .toast.err { border-color: var(--err); color: var(--text); }
   .toast .actions { margin-top: 8px; display: flex; gap: 8px; }
+  dialog {
+    margin: auto; width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 20px;
+    background: var(--panel); color: var(--text); border: 1px solid #3a4a40; border-radius: 10px;
+  }
+  dialog::backdrop { background: #000a; }
+  dialog h2 { font-size: 17px; margin-bottom: 4px; }
+  dialog h3 { font-size: 13px; margin: 16px 0 4px; }
+  dialog textarea { min-height: 260px; }
+  .reciter { display: flex; gap: 6px; margin-bottom: 6px; }
+  .reciter input:first-child { flex: 2; }
+  .reciter input:nth-child(2) { flex: 3; }
+  .dialog-foot { display: flex; gap: 8px; align-items: center; margin-top: 16px; }
+  .dialog-foot .err { flex: 1; }
+  dialog pre { background: #0c100e; padding: 10px; border-radius: 6px; font-size: 12px; white-space: pre-wrap; margin-top: 8px; }
 </style>
 </head>
 <body>
+<script src="/suite/nav.js"></script>
+<script src="/suite/folder.js"></script>
 <div class="wrap">
+  <button type="button" class="ghost" id="open_settings" style="float:right;margin:0">⚙ Settings</button>
   <h1>Quran Clips</h1>
   <p class="sub">Drop or select the video → paste the prayer summary → Cut.
     Auto: <strong>same Surah → one clip</strong> (all recited rak’ahs), <strong>different Surahs → one file per Surah</strong>
     (consecutive same Surah combined).
-    Override with the clip-mode control. Parse &amp; review lets you check and adjust every cut first. DeepSeek when keyed. Port <strong>8767</strong>.</p>
+    Override with the clip-mode control. Parse &amp; review lets you check and adjust every cut first.</p>
 
   <div class="tabs">
     <button type="button" id="tab_cut" class="active">1 · Cut</button>
@@ -229,16 +237,7 @@
         <div class="dz-file" id="dz_file" hidden></div>
         <input type="file" id="video" accept="video/*">
       </div>
-      <details class="folder" id="folder_box">
-        <summary>Pick from a folder (no upload, best for large files)</summary>
-        <div class="folder-bar">
-          <button type="button" class="mini" id="folder_up" title="Parent folder">↑ Up</button>
-          <input type="text" id="folder_path" aria-label="Folder path" spellcheck="false">
-          <button type="button" class="mini" id="folder_go">Open</button>
-        </div>
-        <input type="text" id="folder_filter" placeholder="Filter by name" aria-label="Filter videos by name" style="margin-bottom:8px">
-        <div id="folder_list"></div>
-      </details>
+      <details id="folder_box"></details>
       <details class="folder" id="yt_box">
         <summary>Use a YouTube link</summary>
         <div class="url-bar">
@@ -341,6 +340,31 @@
   </aside>
   </div>
 </div>
+<dialog id="settings" aria-labelledby="settings_title">
+  <h2 id="settings_title">Settings</h2>
+  <p class="hint">Used for new cuts and re-cuts. Clips you already made keep their text.</p>
+  <h3>Reciters</h3>
+  <p class="hint">Any short name on the right becomes the full name in titles and descriptions. Separate short names with commas.</p>
+  <div id="set_reciters"></div>
+  <button type="button" class="mini" id="add_reciter">+ Add reciter</button>
+  <h3><label for="set_place">Default place</label></h3>
+  <p class="hint">Used when neither the title nor the summary names one.</p>
+  <input type="text" id="set_place" maxlength="60">
+  <h3><label for="set_description">Description</label></h3>
+  <p class="hint">Fields: {title} {surah} {reciter} {prayer} {place} {date} {where} {on_date} {led_by} {notes} {hashtags}.
+    A line with {reciter}, {date} or {notes} is left out when that is not known. {on_date} and {led_by} can sit mid-sentence.</p>
+  <textarea id="set_description"></textarea>
+  <h3><label for="set_hashtags">Hashtags</label></h3>
+  <p class="hint">Fields: {surah} {prayer} {place} {reciter}. The first 10 are used.</p>
+  <input type="text" id="set_hashtags">
+  <details style="margin-top:12px"><summary>Example with these settings</summary><pre id="set_sample"></pre></details>
+  <div class="dialog-foot">
+    <span class="err" id="set_error" role="alert"></span>
+    <button type="button" class="mini" id="set_reset">Fill in the defaults</button>
+    <button type="button" class="mini" id="set_cancel">Cancel</button>
+    <button type="button" class="copy-btn go" id="set_save">Save</button>
+  </div>
+</dialog>
 <div id="toasts" role="status" aria-live="polite"></div>
 
 <script>
@@ -445,10 +469,6 @@ function resetForm() {
   modeChanged();
 }
 
-function fmtSize(bytes) {
-  return bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(2)} GB` : `${(bytes / 1024 ** 2).toFixed(1)} MB`;
-}
-
 function setSource(next, playerSrc, label) {
   // Title, times and settings of a re-cut belong to its own video.
   if (source && source.kind === 'recut') resetForm();
@@ -514,65 +534,12 @@ dropzone.addEventListener('drop', (e) => {
 });
 
 /* ---- Pick from a folder: the server reads the file in place ---- */
-const folderBox = document.getElementById('folder_box');
-const folderPath = document.getElementById('folder_path');
-const folderFilter = document.getElementById('folder_filter');
-const folderList = document.getElementById('folder_list');
-let folder = null;
-
-async function openFolder(path) {
-  folderList.textContent = 'Loading…';
-  try {
-    const res = await fetch(`/api/folder?path=${encodeURIComponent(path)}`);
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error);
-    folder = data;
-    folderPath.value = data.path;
-    folderFilter.value = '';
-    localStorage.setItem('quranClipsFolder', data.path);
-    document.getElementById('folder_up').disabled = !data.parent;
-    renderFolder();
-  } catch (e) {
-    folderList.textContent = e.message;
-  }
-}
-
-function renderFolder() {
-  const want = folderFilter.value.trim().toLowerCase();
-  const row = (left, right, onClick) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    [left, right].forEach((t) => { const el = document.createElement('span'); el.textContent = t; b.appendChild(el); });
-    b.onclick = onClick;
-    return b;
-  };
-  const match = (x) => x.name.toLowerCase().includes(want);
-  folderList.replaceChildren(
-    ...folder.dirs.filter(match).map((d) => row(`📁 ${d.name}`, '', () => openFolder(d.path))),
-    ...folder.files.filter(match).map((f) => row(f.name, `${fmtSize(f.size)} · ${new Date(f.modified * 1000).toLocaleDateString()}`, () => {
-      setSource({ kind: 'local', path: f.path, title: stemFromFilename(f.name) },
-        `/api/local-media?path=${encodeURIComponent(f.path)}`, `${f.name} (${fmtSize(f.size)}, read in place)`);
-      folderBox.open = false;
-      statusEl.textContent = 'Video ready.';
-      statusEl.className = 'ok';
-    })),
-  );
-  if (!folderList.children.length) folderList.textContent = 'No videos here.';
-}
-
-folderBox.addEventListener('toggle', async () => {
-  if (!folderBox.open || folder) return;
-  await openFolder(localStorage.getItem('quranClipsFolder') || '');
-  if (!folder) openFolder(''); // the remembered folder is gone
+folderPicker(document.getElementById('folder_box'), 'quranClipsFolder', (f) => {
+  setSource({ kind: 'local', path: f.path, title: stemFromFilename(f.name) },
+    `/api/local-media?path=${encodeURIComponent(f.path)}`, `${f.name} (${fmtSize(f.size)}, read in place)`);
+  statusEl.textContent = 'Video ready.';
+  statusEl.className = 'ok';
 });
-folderFilter.addEventListener('input', () => { if (folder) renderFolder(); });
-document.getElementById('folder_up').onclick = () => { if (folder && folder.parent) openFolder(folder.parent); };
-document.getElementById('folder_go').onclick = () => openFolder(folderPath.value);
-const onEnter = (el, run) => el.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') { e.preventDefault(); run(); }
-});
-onEnter(folderPath, () => openFolder(folderPath.value));
-onEnter(folderFilter, () => {});
 
 /* ---- YouTube link ---- */
 const ytUrl = document.getElementById('yt_url');
@@ -627,7 +594,9 @@ async function watchDownload(target, extra) {
 }
 
 ytGet.onclick = getYouTube;
-onEnter(ytUrl, getYouTube);
+ytUrl.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); getYouTube(); }
+});
 
 /* ---- Export options, remembered between visits ---- */
 const optEdge = document.getElementById('opt_edge');
@@ -661,6 +630,107 @@ document.getElementById('tab_pack').onclick = () => {
     if (newest) openPack(newest.job_id);
   }
   showTab('pack');
+};
+
+/* ---- Settings: reciter names, default place, description and hashtags ---- */
+const settings = document.getElementById('settings');
+const setReciters = document.getElementById('set_reciters');
+const setError = document.getElementById('set_error');
+let presetDefaults = null;
+let sampleToken = 0;
+
+function addReciter(reciter) {
+  const row = document.createElement('div');
+  row.className = 'reciter';
+  const input = (label, value) => {
+    const el = document.createElement('input');
+    el.type = 'text';
+    el.placeholder = label;
+    el.setAttribute('aria-label', label);
+    el.value = value;
+    row.appendChild(el);
+    return el;
+  };
+  const name = input('Full name', reciter.name);
+  input('Short names', reciter.aliases.join(', '));
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.className = 'mini';
+  remove.textContent = 'Remove';
+  remove.onclick = () => { row.remove(); previewSettings(); };
+  row.appendChild(remove);
+  setReciters.appendChild(row);
+  return name;
+}
+
+function fillSettings(p) {
+  setReciters.replaceChildren();
+  p.reciters.forEach(addReciter);
+  document.getElementById('set_place').value = p.default_place;
+  document.getElementById('set_description').value = p.description;
+  document.getElementById('set_hashtags').value = p.hashtags;
+}
+
+function settingsValue() {
+  return {
+    default_place: document.getElementById('set_place').value,
+    reciters: [...setReciters.children].map((row) => {
+      const [name, aliases] = row.querySelectorAll('input');
+      return { name: name.value, aliases: aliases.value.split(',').map((a) => a.trim()).filter(Boolean) };
+    }).filter((x) => x.name.trim() || x.aliases.length),
+    description: document.getElementById('set_description').value,
+    hashtags: document.getElementById('set_hashtags').value,
+  };
+}
+
+async function sendSettings(url) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(settingsValue()),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  return data;
+}
+
+async function previewSettings() {
+  const token = ++sampleToken;
+  let error = '';
+  let sample = null;
+  try {
+    ({ sample } = await sendSettings('/api/presets/preview'));
+  } catch (e) { error = e.message; }
+  if (token !== sampleToken) return;
+  setError.textContent = error;
+  if (sample) document.getElementById('set_sample').textContent = sample.description;
+}
+
+document.getElementById('open_settings').onclick = async () => {
+  try {
+    const data = await (await fetch('/api/presets')).json();
+    presetDefaults = data.defaults;
+    fillSettings(data.presets);
+    settings.showModal();
+    await previewSettings();
+    if (data.error) setError.textContent = `${data.error}. The defaults are shown; saving replaces the file.`;
+  } catch (e) {
+    alert(`Could not open Settings: ${e.message}`);
+  }
+};
+settings.addEventListener('input', previewSettings);
+document.getElementById('add_reciter').onclick = () => addReciter({ name: '', aliases: [] }).focus();
+document.getElementById('set_reset').onclick = () => { fillSettings(presetDefaults); previewSettings(); };
+document.getElementById('set_cancel').onclick = () => settings.close();
+document.getElementById('set_save').onclick = async () => {
+  sampleToken += 1;
+  try {
+    await sendSettings('/api/presets');
+    settings.close();
+    if (editor) refreshTitles();
+  } catch (e) {
+    setError.textContent = e.message;
+  }
 };
 
 function showTab(which) {
